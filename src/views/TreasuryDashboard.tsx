@@ -40,6 +40,8 @@ import { TreasuryActionHeader } from "@/components/Treasury/TreasuryActionHeader
 import { TreasurySummaryCards } from "@/components/Treasury/TreasurySummaryCards";
 import { TransactionTable } from "@/components/Treasury/TransactionTable";
 import { EditTransactionModal } from "@/components/Treasury/EditTransactionModal";
+import { BulkEntryModal } from "@/components/Treasury/BulkEntryModal";
+import { A4ExportModal } from "@/components/Treasury/A4ExportModal";
 import type { AggregatedTransaction, EditTransactionForm } from "@/components/Treasury/types";
 import { EMPTY_EDIT_FORM } from "@/components/Treasury/types";
 
@@ -125,23 +127,16 @@ const TreasuryDashboard: React.FC = () => {
     const [quickAddMember, setQuickAddMember] = useState<{ id: string, name: string } | null>(null);
     const [showPledgeForm, setShowPledgeForm] = useState(false);
     const [showImport, setShowImport] = useState(false);
+    const [showBulkEntry, setShowBulkEntry] = useState(false);
+    const [showA4Export, setShowA4Export] = useState(false);
     const [showTransactionHistory, setShowTransactionHistory] = useState(false);
     const initializedFiltersRef = useRef(false);
     const dashboardRef = useRef<HTMLDivElement>(null);
 
 
 
-    // Add debug mount/unmount logging
-    useEffect(() => {
-        console.log('[TreasuryDashboard] Mounted! State restored:', { activeTab, selectedYear, selectedMonth, selectedSunday, sortDirection });
-        return () => {
-            console.log('[TreasuryDashboard] Unmounted!');
-        };
-    }, []);
-
     // Persist changes in sessionStorage
     useEffect(() => {
-        console.log('[TreasuryDashboard] State Changed:', { activeTab, selectedYear, selectedMonth, selectedSunday, sortDirection });
         try {
             sessionStorage.setItem('treasury-dashboard-state', JSON.stringify({
                 activeTab,
@@ -290,9 +285,10 @@ const TreasuryDashboard: React.FC = () => {
         return aggregatedData.reduce((acc, curr) => ({
             tithe: acc.tithe + curr.tithe,
             faith_promise: acc.faith_promise + curr.faith_promise,
-            love_gift: acc.love_gift + curr.love_gift + curr.pledge,
+            love_gift: acc.love_gift + curr.love_gift,
+            pledge: acc.pledge + curr.pledge,
             total: acc.total + curr.total
-        }), { tithe: 0, faith_promise: 0, love_gift: 0, total: 0 });
+        }), { tithe: 0, faith_promise: 0, love_gift: 0, pledge: 0, total: 0 });
     }, [aggregatedData]);
 
     const formatCurrency = (amount: number) => {
@@ -381,16 +377,17 @@ const TreasuryDashboard: React.FC = () => {
         setPinModalAction({ isOpen: false, action: null });
 
         try {
-            // Revert existing (soft delete wrapper handles Netlify call)
-            await financeService.submitFinancialMutation('DELETE', { member_id: editingRow.member_id, transaction_date: editingRow.date });
-            // Insert new 
-            await financeService.submitFinancialMutation('INSERT', { records: recordsToInsert });
+            await financeService.updateFinancialTransaction(
+                editingRow.member_id,
+                editingRow.date,
+                recordsToInsert
+            );
 
             showToast('Transaction history updated.', 'success');
             closeEditModal();
             fetchRecords();
         } catch (err: any) {
-            showToast('Failed to update transaction: ' + err.message, 'error');
+            showToast('Failed to update transaction: ' + (err?.message || 'Unknown error'), 'error');
         } finally {
             setUpdating(false);
         }
@@ -474,6 +471,24 @@ const TreasuryDashboard: React.FC = () => {
                 handleTogglePeriodLock={handleTogglePeriodLock}
                 setShowImport={setShowImport}
                 setShowPledgeForm={setShowPledgeForm}
+                setShowBulkEntry={setShowBulkEntry}
+                setShowA4Export={setShowA4Export}
+            />
+
+            <BulkEntryModal
+                isOpen={showBulkEntry}
+                onClose={() => setShowBulkEntry(false)}
+                onSuccess={fetchRecords}
+                defaultDate={selectedSunday || undefined}
+            />
+
+            <A4ExportModal
+                isOpen={showA4Export}
+                onClose={() => setShowA4Export(false)}
+                rows={aggregatedData}
+                totals={totals}
+                periodLabel={`${selectedYear}${selectedMonth !== 'all' ? `-${String(Number(selectedMonth) + 1).padStart(2, '0')}` : ''}${selectedSunday ? ` (${selectedSunday})` : ''}`}
+                preparedBy={user?.email || 'Church Treasurer'}
             />
 
             <TreasurySummaryCards totals={totals} formatCurrency={formatCurrency} />

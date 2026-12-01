@@ -1,80 +1,170 @@
 import type { Handler } from '@netlify/functions';
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
+const VALID_TYPES = new Set(['tithe', 'faith_promise', 'love_gift', 'pledge']);
 
-const supabase = createClient(supabaseUrl, supabaseServiceKey);
+type FinancialAction =
+    | 'INSERT' | 'create'
+    | 'BATCH_CREATE' | 'batch_create'
+    | 'UPDATE' | 'update'
+    | 'DELETE' | 'delete'
+    | 'RESTORE' | 'restore'
+    | 'LOCK_PERIOD' | 'lock_period'
+    | 'UNLOCK_PERIOD' | 'unlock_period';
 
-export const handler: Handler = async (event, context) => {
+const normalizeAction = (action: unknown): string | null => {
+    if (typeof action !== 'string') return null;
+    switch (action) {
+        case 'INSERT':
+        case 'create':
+            return 'create';
+        case 'BATCH_CREATE':
+        case 'batch_create':
+            return 'batch_create';
+        case 'UPDATE':
+        case 'update':
+            return 'update';
+        case 'DELETE':
+        case 'delete':
+            return 'delete';
+        case 'RESTORE':
+        case 'restore':
+            return 'restore';
+        case 'LOCK_PERIOD':
+        case 'lock_period':
+            return 'lock_period';
+        case 'UNLOCK_PERIOD':
+        case 'unlock_period':
+            return 'unlock_period';
+        default:
+            return null;
+    }
+};
+
+export const handler: Handler = async (event) => {
     if (event.httpMethod !== 'POST') {
         return { statusCode: 405, body: JSON.stringify({ error: 'Method Not Allowed' }) };
     }
 
-    try {
-        const body = JSON.parse(event.body || '{}');
-        const authHeader = event.headers.authorization;
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-        if (!authHeader) {
-            return { statusCode: 401, body: JSON.stringify({ error: 'Missing authorization header' }) };
+    if (!supabaseUrl || !supabaseServiceKey) {
+        console.error('Server configuration error: missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.');
+        return {
+            statusCode: 500,
+            body: JSON.stringify({ error: 'Server configuration error. Please contact the administrator.' })
+        };
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    try {
+        const authHeader = event.headers.authorization || event.headers.Authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return { statusCode: 401, body: JSON.stringify({ error: 'Missing or invalid authorization header.' }) };
         }
 
-        const token = authHeader.replace('Bearer ', '');
+        const token = authHeader.slice(7).trim();
         const { data: { user }, error: authError } = await supabase.auth.getUser(token);
 
         if (authError || !user) {
-            return { statusCode: 401, body: JSON.stringify({ error: 'Invalid or expired token.' }) };
+            return { statusCode: 401, body: JSON.stringify({ error: 'Invalid or expired authentication token.' }) };
         }
 
-        // Resolve the member row by auth user's email, then check member-based roles.
-        const { data: memberData, error: memberError } = await supabase
-            .from('members')
-            .select('id')
-            .eq('email', user.email)
-            .maybeSingle();
-
-        if (memberError || !memberData) {
-            return { statusCode: 403, body: JSON.stringify({ error: 'You do not have permission to modify financial records.' }) };
-        }
-
+        // Authorize strictly by authenticated user's UUID in user_roles
         const { data: roleRows, error: roleError } = await supabase
             .from('user_roles')
             .select('role')
-            .eq('member_id', memberData.id)
+            .eq('user_id', user.id)
             .in('role', ['church_administrator', 'treasurer']);
 
         if (roleError || !roleRows || roleRows.length === 0) {
-            return { statusCode: 403, body: JSON.stringify({ error: 'You do not have permission to modify financial records.' }) };
+            return { statusCode: 403, body: JSON.stringify({ error: 'You do not have permission to perform treasury operations.' }) };
         }
 
-        const action = body.action; // 'INSERT', 'UPDATE', 'DELETE'
+        const body = JSON.parse(event.body || '{}') as Record<string, unknown>;
+        const action = normalizeAction(body.action as FinancialAction);
 
-        if (!['INSERT', 'UPDATE', 'DELETE'].includes(action)) {
-            return { statusCode: 400, body: JSON.stringify({ error: 'Invalid action.' }) };
+        if (!action) {
+            return { statusCode: 400, body: JSON.stringify({ error: 'Invalid or unsupported action.' }) };
         }
 
-        const records = body.records ? (Array.isArray(body.records) ? body.records : [body.records]) : [];
+        let result: unknown = null;
 
-        // Ensure we handle period lock manually or rely on triggers
-        // The trigger is enforced at PG layer, so even with service role, the trigger runs!
-        // But since user requested: "check period not locked... Use SUPABASE_SERVICE_ROLE_KEY to bypass RLS"
-        // Service Role bypasses RLS, but triggers STILL Fire! We can try... catch the exception and pass it up.
+        if (action === 'create') {
+            const rawRecords = body.records ? (Array.isArray(body.records) ? body.records : [body.records]) : [];
+            if (rawRecords.length === 0) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'At least one financial record is required.' }) };
+            }
 
-        let result;
+            for (const rec of rawRecords) {
+                if (!rec || typeof rec !== 'object') {
+                    return { statusCode: 400, body: JSON.stringify({ error: 'Invalid record payload.' }) };
+                }
+                const r = rec as Record<string, unknown>;
+                if (!r.member_id || !r.transaction_date || !VALID_TYPES.has(String(r.transaction_type))) {
+                    return { statusCode: 400, body: JSON.stringify({ error: 'Missing or invalid member_id, transaction_date, or transaction_type.' }) };
+                }
+                if (typeof Number(r.amount) !== 'number' || Number.isNaN(Number(r.amount)) || Number(r.amount) <= 0) {
+                    return { statusCode: 400, body: JSON.stringify({ error: 'Transaction amount must be greater than 0.' }) };
+                }
+            }
 
-        if (action === 'DELETE') {
-            // Soft delete
-            const targetIds = records.map((r: any) => r.id).filter(Boolean);
+            const { data, error } = await supabase
+                .from('financial_records')
+                .insert(rawRecords);
+
+            if (error) throw error;
+            result = data;
+        } else if (action === 'batch_create') {
+            const records = body.records;
+            if (!Array.isArray(records) || records.length === 0) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'Non-empty records array is required for batch_create.' }) };
+            }
+
+            const { data, error } = await supabase.rpc('batch_create_financial_records', {
+                p_records: records,
+                p_actor_id: user.id
+            });
+
+            if (error) throw error;
+            result = data;
+        } else if (action === 'update') {
+            const memberId = body.member_id;
+            const originalDate = body.original_date || body.transaction_date;
+            const newDate = body.new_date || originalDate;
+            const records = body.records;
+
+            if (!memberId || !originalDate || !Array.isArray(records) || records.length === 0) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'member_id, original_date, and non-empty records array are required.' }) };
+            }
+
+            const { data, error } = await supabase.rpc('update_financial_transaction', {
+                p_member_id: memberId,
+                p_original_date: originalDate,
+                p_new_date: newDate,
+                p_records: records,
+                p_actor_id: user.id
+            });
+
+            if (error) throw error;
+            result = data;
+        } else if (action === 'delete') {
+            const rawRecords = body.records ? (Array.isArray(body.records) ? body.records : [body.records]) : [];
+            const targetIds = rawRecords
+                .map((r: unknown) => (r && typeof r === 'object' ? (r as Record<string, unknown>).id : null))
+                .filter(Boolean);
             const targetMemberId = body.member_id;
             const targetDate = body.transaction_date;
 
-            // Delete by member and date if provided (Treasury Revert)
             if (targetMemberId && targetDate) {
                 const { data, error } = await supabase
                     .from('financial_records')
                     .update({ deleted_at: new Date().toISOString(), deleted_by: user.id })
                     .eq('member_id', targetMemberId)
-                    .eq('transaction_date', targetDate);
+                    .eq('transaction_date', targetDate)
+                    .is('deleted_at', null);
 
                 if (error) throw error;
                 result = data;
@@ -82,25 +172,62 @@ export const handler: Handler = async (event, context) => {
                 const { data, error } = await supabase
                     .from('financial_records')
                     .update({ deleted_at: new Date().toISOString(), deleted_by: user.id })
-                    .in('id', targetIds);
+                    .in('id', targetIds)
+                    .is('deleted_at', null);
 
                 if (error) throw error;
                 result = data;
             } else {
-                throw new Error("Missing items to delete");
+                return { statusCode: 400, body: JSON.stringify({ error: 'Missing target records to delete.' }) };
+            }
+        } else if (action === 'restore') {
+            const targetMemberId = body.member_id;
+            const targetDate = body.transaction_date;
+
+            if (!targetMemberId || !targetDate) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'member_id and transaction_date are required to restore.' }) };
             }
 
-        } else if (action === 'INSERT') {
             const { data, error } = await supabase
                 .from('financial_records')
-                .insert(records);
+                .update({ deleted_at: null, deleted_by: null })
+                .eq('member_id', targetMemberId)
+                .eq('transaction_date', targetDate)
+                .not('deleted_at', 'is', null);
 
             if (error) throw error;
             result = data;
-        } else if (action === 'UPDATE') {
+        } else if (action === 'lock_period') {
+            const year = Number(body.year);
+            const month = Number(body.month);
+
+            if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'Valid year and month (1-12) are required.' }) };
+            }
+
             const { data, error } = await supabase
-                .from('financial_records')
-                .upsert(records);
+                .from('financial_period_locks')
+                .upsert(
+                    [{ year, month, locked_by: user.id, locked_at: new Date().toISOString(), unlocked_at: null, unlocked_by: null }],
+                    { onConflict: 'year,month' }
+                );
+
+            if (error) throw error;
+            result = data;
+        } else if (action === 'unlock_period') {
+            const year = Number(body.year);
+            const month = Number(body.month);
+
+            if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+                return { statusCode: 400, body: JSON.stringify({ error: 'Valid year and month (1-12) are required.' }) };
+            }
+
+            const { data, error } = await supabase
+                .from('financial_period_locks')
+                .update({ unlocked_at: new Date().toISOString(), unlocked_by: user.id })
+                .eq('year', year)
+                .eq('month', month)
+                .is('unlocked_at', null);
 
             if (error) throw error;
             result = data;
@@ -108,21 +235,29 @@ export const handler: Handler = async (event, context) => {
 
         return {
             statusCode: 200,
-            body: JSON.stringify({ message: "Success", result })
+            body: JSON.stringify({ message: 'Success', result })
         };
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'An unexpected error occurred.';
+        console.error('Financial write error:', message);
 
-    } catch (err: any) {
-        console.error("Financial write error:", err);
-        let errorMsg = err.message || "An unexpected error occurred.";
+        if (message.includes('Period') && message.includes('is locked')) {
+            return {
+                statusCode: 409,
+                body: JSON.stringify({ error: 'The selected financial period is locked. Please contact the administrator.' })
+            };
+        }
 
-        // Match PG constraint or trigger messages
-        if (errorMsg.includes("Period") && errorMsg.includes("is locked")) {
-            return { statusCode: 403, body: JSON.stringify({ error: "The selected financial period is locked. Please contact the administrator." }) };
+        if (message.includes('Unauthorized')) {
+            return {
+                statusCode: 403,
+                body: JSON.stringify({ error: 'You do not have permission to perform this action.' })
+            };
         }
 
         return {
             statusCode: 500,
-            body: JSON.stringify({ error: errorMsg })
+            body: JSON.stringify({ error: 'Failed to process financial operation. Please try again.' })
         };
     }
 };

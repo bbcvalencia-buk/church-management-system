@@ -11,6 +11,8 @@ interface TreasuryActionHeaderProps {
     handleTogglePeriodLock: () => void;
     setShowImport: (show: boolean) => void;
     setShowPledgeForm: (show: boolean) => void;
+    setShowBulkEntry?: (show: boolean) => void;
+    setShowA4Export?: (show: boolean) => void;
 }
 
 export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
@@ -21,7 +23,9 @@ export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
     isCurrentPeriodLocked,
     handleTogglePeriodLock,
     setShowImport,
-    setShowPledgeForm
+    setShowPledgeForm,
+    setShowBulkEntry,
+    setShowA4Export
 }) => {
     return (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -53,6 +57,24 @@ export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
                     <Printer size={18} />
                     <span>Reports</span>
                 </Link>
+                {activeTab !== 'faith_promise' && setShowA4Export && (
+                    <button
+                        onClick={() => setShowA4Export(true)}
+                        className="bg-white border border-[var(--color-border)] hover:bg-gray-50 text-[var(--color-text-main)] px-4 py-2 rounded-none flex items-center gap-2 transition-colors shadow-sm"
+                    >
+                        <Printer size={18} />
+                        <span>Export A4</span>
+                    </button>
+                )}
+                {canManageTreasury && activeTab !== 'faith_promise' && setShowBulkEntry && (
+                    <button
+                        onClick={() => setShowBulkEntry(true)}
+                        className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-none flex items-center gap-2 transition-colors shadow-sm font-medium"
+                    >
+                        <Plus size={18} />
+                        <span>Bulk Entry</span>
+                    </button>
+                )}
                 {activeTab === 'faith_promise' ? (
                     <>
                         {canManageTreasury && (

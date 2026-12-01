@@ -89,50 +89,41 @@ export const getFinancialPeriodLocks = async (): Promise<any[]> => {
 };
 
 /**
- * Locks a specific financial period.
+ * Locks a specific financial period via the centralized financial-write endpoint.
  */
-export const lockFinancialPeriod = async (year: number, month: number, userId: string): Promise<void> => {
-    const { error } = await supabase
-        .from('financial_period_locks')
-        .insert([{
-            year,
-            month,
-            locked_by: userId
-        }]);
-
-    if (error) {
-        throw new Error(`Failed to lock period: ${error.message}`);
-    }
+export const lockFinancialPeriod = async (year: number, month: number, _userId?: string): Promise<void> => {
+    await submitFinancialMutation('LOCK_PERIOD', { year, month });
 };
 
 /**
- * Unlocks a specific financial period.
+ * Unlocks a specific financial period via the centralized financial-write endpoint.
  */
-export const unlockFinancialPeriod = async (year: number, month: number, userId: string): Promise<void> => {
-    const { error } = await supabase
-        .from('financial_period_locks')
-        .update({ unlocked_at: new Date().toISOString(), unlocked_by: userId })
-        .eq('year', year)
-        .eq('month', month)
-        .is('unlocked_at', null);
-
-    if (error) {
-        throw new Error(`Failed to unlock period: ${error.message}`);
-    }
+export const unlockFinancialPeriod = async (year: number, month: number, _userId?: string): Promise<void> => {
+    await submitFinancialMutation('UNLOCK_PERIOD', { year, month });
 };
 
 /**
- * Restores a deleted financial record.
+ * Restores a deleted financial record via the centralized financial-write endpoint.
  */
 export const restoreFinancialTransaction = async (memberId: string, date: string): Promise<void> => {
-    const { error } = await supabase.from('financial_records')
-        .update({ deleted_at: null, deleted_by: null })
-        .eq('member_id', memberId)
-        .eq('transaction_date', date);
+    await submitFinancialMutation('RESTORE', { member_id: memberId, transaction_date: date });
+};
 
-    if (error) {
-        throw new Error(`Failed to restore transaction: ${error.message}`);
-    }
+/**
+ * Atomically updates a financial transaction for a member and date.
+ */
+export const updateFinancialTransaction = async (
+    memberId: string,
+    originalDate: string,
+    records: Array<{ transaction_type: string; amount: number; pledge_purpose?: string }>,
+    newDate?: string
+): Promise<void> => {
+    await submitFinancialMutation('UPDATE', {
+        member_id: memberId,
+        original_date: originalDate,
+        new_date: newDate || originalDate,
+        records
+    });
 };
 
 /**
@@ -253,10 +244,25 @@ export const deleteFaithPromiseCommitments = async (ids: string[]): Promise<void
     }
 };
 
+export type FinancialMutationAction =
+    | 'INSERT'
+    | 'BATCH_CREATE'
+    | 'UPDATE'
+    | 'DELETE'
+    | 'RESTORE'
+    | 'LOCK_PERIOD'
+    | 'UNLOCK_PERIOD';
+
+export const batchCreateFinancialRecords = async (
+    records: Array<{ member_id: string; transaction_date: string; transaction_type: string; amount: number; pledge_purpose?: string }>
+): Promise<any> => {
+    return submitFinancialMutation('BATCH_CREATE', { records });
+};
+
 /**
- * Executes a financial mutation (INSERT, UPDATE, DELETE) via Netlify function.
+ * Executes a financial mutation via the centralized financial-write endpoint.
  */
-export const submitFinancialMutation = async (action: 'INSERT' | 'UPDATE' | 'DELETE', payload: any): Promise<any> => {
+export const submitFinancialMutation = async (action: FinancialMutationAction, payload: Record<string, unknown>): Promise<any> => {
     const { data: { session } } = await supabase.auth.getSession();
 
     if (!session || !session.access_token) {
