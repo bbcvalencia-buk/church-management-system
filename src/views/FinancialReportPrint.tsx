@@ -390,10 +390,16 @@ const FinancialReportPrint: React.FC = () => {
         if (!reportRef.current || reportData.length === 0) return;
         setGeneratingPng(true);
         try {
-            // using html-to-image to bypass html2canvas oklch parsing errors
-            const dataUrl = await htmlToImage.toPng(reportRef.current, { pixelRatio: 2, skipFonts: false });
+            // Exact ISO A4 Portrait at 300 DPI: 2480 x 3508 px
+            const dataUrl = await htmlToImage.toPng(reportRef.current, {
+                canvasWidth: 2480,
+                canvasHeight: 3508,
+                pixelRatio: 1,
+                backgroundColor: "#ffffff",
+                skipFonts: false
+            });
             const link = document.createElement('a');
-            link.download = `Financial_Report_${year}.png`;
+            link.download = `Financial_Report_${year}_A4_300DPI.png`;
             link.href = dataUrl;
             link.click();
         } catch (error) {
@@ -675,8 +681,8 @@ const FinancialReportPrint: React.FC = () => {
                 </div>
             </div>
 
-            <div className="flex justify-center bg-gray-100 p-8 min-h-screen overflow-auto">
-                <div ref={reportRef} className="md:w-[210mm] w-full bg-white text-black shadow-2xl p-8 min-h-[297mm]">
+            <div className="flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto">
+                <div ref={reportRef} className="w-[210mm] bg-white text-black shadow-2xl">
                     {loading ? (
                         <div className="text-center py-20 text-gray-400">Generating Report...</div>
                     ) : reportData.length === 0 ? (
@@ -686,60 +692,62 @@ const FinancialReportPrint: React.FC = () => {
                             const statement = statementsByMember[entry.member.id];
                             if (!statement) return null;
 
-                            const leftMonths = statement.months.slice(0, 6);
-                            const rightMonths = statement.months.slice(6, 12);
-
                             return (
-                                <div key={entry.member.id} className="mb-10 pb-8 border-b-2 border-dashed border-gray-200 last:border-0">
-                                    <div className="text-center">
-                                        <h1 className="text-[38px] font-black uppercase tracking-wide text-slate-900">{churchSettings.church_name}</h1>
-                                        {churchSettings.church_address && (
-                                            <p className="text-xs text-slate-600 mt-1">{churchSettings.church_address}</p>
-                                        )}
-                                        <div className="mt-3 border-t border-slate-500 pt-3">
-                                            <p className="text-xl font-bold uppercase tracking-wide">Individual Financial Statement</p>
-                                            <p className="text-[11px] text-slate-500">Fiscal Year {year}</p>
+                                <div
+                                    key={entry.member.id}
+                                    className="w-[210mm] h-[297mm] p-[8mm] flex flex-col justify-between overflow-hidden border-b border-dashed border-gray-200 last:border-0"
+                                >
+                                    <div>
+                                        <div className="text-center border-b border-slate-400 pb-2">
+                                            <h1 className="text-xl font-black uppercase tracking-wide text-slate-900">{churchSettings.church_name}</h1>
+                                            {churchSettings.church_address && (
+                                                <p className="text-[10px] text-slate-600">{churchSettings.church_address}</p>
+                                            )}
+                                            <p className="text-xs font-bold uppercase tracking-wider text-slate-800 mt-1">
+                                                Individual Financial Statement — Fiscal Year {year}
+                                            </p>
                                         </div>
-                                    </div>
 
-                                    <div className="mt-5 flex justify-between items-end">
-                                        <div>
-                                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Member Name</p>
-                                            <p className="text-3xl font-black text-slate-900">{entry.member.first_name} {entry.member.surname}</p>
-                                        </div>
-                                        <div className="text-right">
-                                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">FP / Sunday (Annual / 52)</p>
-                                            <p className="text-[32px] font-black text-[var(--color-primary)]">P{formatAmount(statement.fpPerSunday52, false)}</p>
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-                                        <div>{leftMonths.map(renderMonthTable)}</div>
-                                        <div>{rightMonths.map(renderMonthTable)}</div>
-                                    </div>
-
-                                    <div className="mt-6 border-t-2 border-slate-700 pt-4 grid grid-cols-1 md:grid-cols-2 gap-5 items-end">
-                                        <div>
-                                            <p className="text-sm font-black uppercase text-slate-900">Financial Summary</p>
-                                            <div className="mt-2 space-y-1 text-sm">
-                                                <p>Total Tithes: <span className="font-bold">P{formatAmount(statement.yearTithe, false)}</span></p>
-                                                <p>Total Faith Promise Given: <span className="font-bold text-[var(--color-primary)]">P{formatAmount(statement.fpGiven, false)}</span></p>
-                                                {includeLoveGifts && <p>Total Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>}
-                                                {includePledges && <p>Total Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>}
-                                                <p>Total Others: <span className="font-bold">P{formatAmount(statement.yearOther, false)}</span></p>
+                                        <div className="mt-2.5 flex justify-between items-end">
+                                            <div>
+                                                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Member Name</p>
+                                                <p className="text-lg font-black text-slate-900 leading-tight">{entry.member.first_name} {entry.member.surname}</p>
+                                            </div>
+                                            <div className="text-right">
+                                                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">FP / Sunday (Annual / 52)</p>
+                                                <p className="text-lg font-black text-[var(--color-primary)] leading-tight">P{formatAmount(statement.fpPerSunday52, false)}</p>
                                             </div>
                                         </div>
-                                        <div className="text-right">
-                                            <p className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">Faith Promise Balance</p>
-                                            <div className="mt-1 inline-block bg-red-50 border border-red-100 rounded-none px-5 py-2">
-                                                <p className="text-3xl font-black text-red-600">P{formatAmount(statement.fpBalance, false)}</p>
-                                            </div>
+
+                                        <div className="grid grid-cols-3 gap-2.5 mt-3">
+                                            {statement.months.map(renderMonthTable)}
                                         </div>
                                     </div>
 
-                                    <p className="mt-5 text-[11px] text-slate-500 text-center">
-                                        Note: These records are for {year} only and do not include last year. If you see an error, please contact the admin.
-                                    </p>
+                                    <div className="mt-2 border-t-2 border-slate-700 pt-2">
+                                        <div className="grid grid-cols-2 gap-4 items-center">
+                                            <div className="text-[11px] leading-snug">
+                                                <p className="text-xs font-black uppercase text-slate-900 mb-0.5">Financial Summary</p>
+                                                <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+                                                    <p>Total Tithes: <span className="font-bold">P{formatAmount(statement.yearTithe, false)}</span></p>
+                                                    <p>Faith Promise Given: <span className="font-bold text-[var(--color-primary)]">P{formatAmount(statement.fpGiven, false)}</span></p>
+                                                    {includeLoveGifts && <p>Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>}
+                                                    {includePledges && <p>Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>}
+                                                    <p>Total Others: <span className="font-bold">P{formatAmount(statement.yearOther, false)}</span></p>
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <p className="text-[9px] uppercase tracking-widest text-slate-500 font-bold">Faith Promise Balance</p>
+                                                <div className="mt-0.5 inline-block bg-red-50 border border-red-100 px-4 py-1">
+                                                    <p className="text-xl font-black text-red-600">P{formatAmount(statement.fpBalance, false)}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <p className="mt-1.5 text-[9px] text-slate-500 text-center">
+                                            Note: These records are for {year} only and do not include last year. If you see an error, please contact the admin.
+                                        </p>
+                                    </div>
                                 </div>
                             );
                         })
