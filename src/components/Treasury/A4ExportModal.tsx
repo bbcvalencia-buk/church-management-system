@@ -1,8 +1,8 @@
 import React, { useRef, useState } from "react";
 import { X, Download, FileText, Image as ImageIcon, Table } from "lucide-react";
 import {
-    A4Dpi,
-    A4Orientation,
+    type A4Dpi,
+    type A4Orientation,
     A4_DIMENSIONS_PX,
     exportElementToA4Image,
     exportElementToA4Pdf,
