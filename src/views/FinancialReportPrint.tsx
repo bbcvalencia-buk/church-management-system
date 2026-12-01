@@ -7,6 +7,10 @@ import { Printer, ArrowLeft, Download, Loader2 } from "lucide-react";
 // @ts-ignore
 import { jsPDF } from "jspdf";
 import * as htmlToImage from "html-to-image";
+import {
+    buildAllMembersStatementFilename,
+    buildIndividualStatementFilename
+} from "@/lib/exportFilename";
 
 interface RecordWithMember extends FinancialRecord {
     members: Member | null;
@@ -400,7 +404,10 @@ const FinancialReportPrint: React.FC = () => {
                 skipFonts: false
             });
             const link = document.createElement('a');
-            link.download = `Financial_Report_${year}_A4_300DPI.png`;
+            const singleMember = reportData.length === 1 ? reportData[0].member : null;
+            link.download = singleMember
+                ? buildIndividualStatementFilename(`${singleMember.first_name} ${singleMember.surname}`, year, "png")
+                : `Church_Financial_Statements_${year}.png`;
             link.href = dataUrl;
             link.click();
         } catch (error) {
