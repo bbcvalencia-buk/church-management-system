@@ -3,6 +3,7 @@ export interface AggregatedTransaction {
     member_id: string;
     date: string;
     member_name: string;
+    member_status?: 'active' | 'inactive' | 'under_discipline' | null;
     tithe: number;
     faith_promise: number;
     love_gift: number;

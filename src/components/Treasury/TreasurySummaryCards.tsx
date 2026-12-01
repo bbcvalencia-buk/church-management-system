@@ -1,5 +1,4 @@
 import React from "react";
-import { DollarSign, CreditCard, PieChart } from "lucide-react";
 
 interface Totals {
     tithe: number;
@@ -12,42 +11,28 @@ interface Totals {
 interface TreasurySummaryCardsProps {
     totals: Totals;
     formatCurrency: (amount: number) => string;
+    periodLabel?: string;
 }
 
-export const TreasurySummaryCards: React.FC<TreasurySummaryCardsProps> = ({ totals, formatCurrency }) => {
+export const TreasurySummaryCards: React.FC<TreasurySummaryCardsProps> = ({ totals, formatCurrency, periodLabel }) => {
+    const items = [
+        { label: "Total Tithes", value: totals.tithe, color: "border-l-slate-700" },
+        { label: "Faith Promise Received", value: totals.faith_promise, color: "border-l-blue-700" },
+        { label: "Love Gifts", value: totals.love_gift, color: "border-l-emerald-700" },
+        { label: "Pledges Received", value: totals.pledge, color: "border-l-amber-600" }
+    ];
+
     return (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-[var(--color-border)] border border-[var(--color-border)] mb-6">
-            <div className="p-4 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-center mb-2">
-                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Total Tithes</p>
-                    <DollarSign size={14} className="text-gray-300" />
-                </div>
-                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.tithe)}</h3>
+        <section aria-label="Contribution summary" className="space-y-2">
+            {periodLabel && <p className="text-xs text-[var(--color-text-muted)]">Showing actual contributions for <span className="font-medium text-[var(--color-text-main)]">{periodLabel}</span></p>}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {items.map((item) => (
+                    <div key={item.label} className={`min-w-0 border border-[var(--color-border)] border-l-4 ${item.color} bg-white px-4 py-3`}>
+                        <p className="text-xs font-medium text-[var(--color-text-muted)]">{item.label}</p>
+                        <p className="mt-1 truncate text-xl font-semibold tabular-nums tracking-tight text-[var(--color-text-main)]">{formatCurrency(item.value)}</p>
+                    </div>
+                ))}
             </div>
-
-            <div className="p-4 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-center mb-2">
-                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Faith Promise</p>
-                    <CreditCard size={14} className="text-gray-300" />
-                </div>
-                <h3 className="text-2xl font-semibold tracking-tight text-blue-700">{formatCurrency(totals.faith_promise)}</h3>
-            </div>
-
-            <div className="p-4 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-center mb-2">
-                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Love Gifts</p>
-                    <PieChart size={14} className="text-gray-300" />
-                </div>
-                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.love_gift)}</h3>
-            </div>
-
-            <div className="p-4 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-center mb-2">
-                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Pledges</p>
-                    <PieChart size={14} className="text-gray-300" />
-                </div>
-                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.pledge)}</h3>
-            </div>
-        </div>
+        </section>
     );
 };

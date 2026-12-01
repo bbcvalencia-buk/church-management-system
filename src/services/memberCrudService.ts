@@ -31,9 +31,14 @@ export const deleteMember = async (id: string): Promise<void> => {
     const { error } = await supabase.from("members").delete().eq("id", id);
     if (error) throw new Error(`Failed to delete member with ID ${id}: ${error.message}`);
 };
-export const searchMembers = async (query: string, limit: number = 20): Promise<Member[]> => {
+export const searchMembers = async (query: string, limit: number = 20, membershipStatus: Member['membership_status'] | 'all' = 'active'): Promise<Member[]> => {
     let req = supabase.from('members').select('*').order('surname').limit(limit);
-    if (query) req = req.or(`first_name.ilike.%${query}%,surname.ilike.%${query}%,member_number.ilike.%${query}%`);
+    if (membershipStatus !== 'all') req = req.eq('membership_status', membershipStatus);
+    if (query) {
+        const clauses = [`first_name.ilike.%${query}%`, `surname.ilike.%${query}%`, `member_number.ilike.%${query}%`];
+        if (/^\d+$/.test(query)) clauses.push(`id_number.eq.${query}`);
+        req = req.or(clauses.join(','));
+    }
     const { data, error } = await req;
     if (error) throw new Error(`Failed to search members: ${error.message}`);
     return data as Member[];

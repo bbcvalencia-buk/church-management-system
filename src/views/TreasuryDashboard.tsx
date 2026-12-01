@@ -1,29 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import * as financeService from "@/services/financeService";
 import type { FinancialRecord, Member } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { PinConfirmModal } from "@/components/PinConfirmModal";
-import {
-    DollarSign,
-    CreditCard,
-    PieChart,
-    Plus,
-    Printer,
-    RotateCcw,
-    Calendar,
-    Edit,
-    Save,
-    X,
-    Lock,
-    Unlock,
-    Trash2,
-    RefreshCcw,
-    AlertTriangle,
-    Heart,
-    Upload,
-    Download
-} from "lucide-react";
+import { Lock } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import { useToast } from "@/contexts/ToastContext";
 import FaithPromiseLedgerTab from "@/components/finance/FaithPromiseLedgerTab";
@@ -33,7 +13,7 @@ import { FaithPromiseImport } from "@/components/finance/FaithPromiseImport";
 
 
 interface FinancialRecordWithMember extends FinancialRecord {
-    members?: Pick<Member, 'first_name' | 'surname'> | null;
+    members?: Pick<Member, 'first_name' | 'surname' | 'membership_status'> | null;
 }
 
 import { TreasuryActionHeader } from "@/components/Treasury/TreasuryActionHeader";
@@ -58,6 +38,7 @@ const TreasuryDashboard: React.FC = () => {
     const canManageTreasury = roles.includes('church_administrator') || roles.includes('treasurer');
 
     const [rawRecords, setRawRecords] = useState<FinancialRecordWithMember[]>([]);
+    const [visibleRecords, setVisibleRecords] = useState<AggregatedTransaction[]>([]);
     const [periodLocks, setPeriodLocks] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [updating, setUpdating] = useState(false);
@@ -112,6 +93,8 @@ const TreasuryDashboard: React.FC = () => {
         } catch (e) { console.error(e); }
         return 'desc';
     });
+    const [rangeStart, setRangeStart] = useState('');
+    const [rangeEnd, setRangeEnd] = useState('');
 
     const [confirmRevert, setConfirmRevert] = useState<{ isOpen: boolean; member_id: string | null; date: string | null; name: string }>({
         isOpen: false, member_id: null, date: null, name: ''
@@ -131,7 +114,6 @@ const TreasuryDashboard: React.FC = () => {
     const [showBulkEntry, setShowBulkEntry] = useState(false);
     const [showA4Export, setShowA4Export] = useState(false);
     const [showVerification, setShowVerification] = useState(false);
-    const [showTransactionHistory, setShowTransactionHistory] = useState(false);
     const initializedFiltersRef = useRef(false);
     const dashboardRef = useRef<HTMLDivElement>(null);
 
@@ -145,10 +127,12 @@ const TreasuryDashboard: React.FC = () => {
                 selectedYear,
                 selectedMonth,
                 selectedSunday,
+                rangeStart,
+                rangeEnd,
                 sortDirection
             }));
         } catch (e) { console.error(e); }
-    }, [activeTab, selectedYear, selectedMonth, selectedSunday, sortDirection]);
+    }, [activeTab, selectedYear, selectedMonth, selectedSunday, rangeStart, rangeEnd, sortDirection]);
 
     useEffect(() => {
         if (initializedFiltersRef.current) return;
@@ -185,7 +169,7 @@ const TreasuryDashboard: React.FC = () => {
     useEffect(() => {
         fetchRecords();
         fetchPeriodLocks();
-    }, [selectedYear, activeTab, selectedMonth]); // Added selectedMonth to dependencies for fetchRecords
+    }, [selectedYear, activeTab, selectedMonth, rangeStart, rangeEnd]);
 
     const fetchPeriodLocks = async () => {
         const data = await financeService.getFinancialPeriodLocks();
@@ -205,7 +189,10 @@ const TreasuryDashboard: React.FC = () => {
             let start: string;
             let end: string;
 
-            if (selectedMonth === 'all') {
+            if (rangeStart && rangeEnd) {
+                start = rangeStart;
+                end = rangeEnd;
+            } else if (selectedMonth === 'all') {
                 start = `${selectedYear}-01-01`;
                 end = `${selectedYear}-12-31`;
             } else {
@@ -216,7 +203,9 @@ const TreasuryDashboard: React.FC = () => {
                 end = formatDate(monthEnd);
             }
 
-            const data = await financeService.getFinancialRecords(start, end, activeTab);
+            const data = start <= end
+                ? await financeService.getFinancialRecords(start, end, activeTab)
+                : [];
             setRawRecords(data || []);
         } catch (err) {
             console.error("Error fetching financial records:", err);
@@ -233,11 +222,14 @@ const TreasuryDashboard: React.FC = () => {
             const recordDate = normalizeIsoDate(record.transaction_date);
             if (!recordDate) return;
 
-            if (selectedMonth !== 'all' && recordDate.slice(5, 7) !== String(Number(selectedMonth) + 1).padStart(2, '0')) {
+            if ((!rangeStart || !rangeEnd) && selectedMonth !== 'all' && recordDate.slice(5, 7) !== String(Number(selectedMonth) + 1).padStart(2, '0')) {
                 return;
             }
 
             if (selectedSunday && recordDate !== selectedSunday) {
+                return;
+            }
+            if (rangeStart && rangeEnd && (recordDate < rangeStart || recordDate > rangeEnd)) {
                 return;
             }
 
@@ -249,6 +241,7 @@ const TreasuryDashboard: React.FC = () => {
                     member_id: record.member_id,
                     date: recordDate,
                     member_name: record.members ? `${record.members.first_name} ${record.members.surname}` : 'Unknown',
+                    member_status: record.members?.membership_status ?? null,
                     tithe: 0,
                     faith_promise: 0,
                     love_gift: 0,
@@ -281,30 +274,30 @@ const TreasuryDashboard: React.FC = () => {
         });
 
         return rows;
-    }, [rawRecords, selectedMonth, selectedSunday, sortDirection]);
+    }, [rawRecords, selectedMonth, selectedSunday, sortDirection, rangeStart, rangeEnd]);
 
     const totals = useMemo(() => {
-        return aggregatedData.reduce((acc, curr) => ({
+        return visibleRecords.reduce((acc, curr) => ({
             tithe: acc.tithe + curr.tithe,
             faith_promise: acc.faith_promise + curr.faith_promise,
             love_gift: acc.love_gift + curr.love_gift,
             pledge: acc.pledge + curr.pledge,
             total: acc.total + curr.total
         }), { tithe: 0, faith_promise: 0, love_gift: 0, pledge: 0, total: 0 });
-    }, [aggregatedData]);
+    }, [visibleRecords]);
 
     const formatCurrency = (amount: number) => {
         return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(amount);
     };
 
     const isCurrentPeriodLocked = useMemo(() => {
-        if (selectedMonth === 'all') return false;
+        if (selectedMonth === 'all' || (rangeStart && rangeEnd)) return false;
         const monthNum = parseInt(selectedMonth) + 1;
         return periodLocks.some(p => p.year === selectedYear && p.month === monthNum && p.unlocked_at === null);
-    }, [selectedYear, selectedMonth, periodLocks]);
+    }, [selectedYear, selectedMonth, periodLocks, rangeStart, rangeEnd]);
 
     const handleTogglePeriodLock = async () => {
-        if (selectedMonth === 'all') {
+        if (selectedMonth === 'all' || (rangeStart && rangeEnd)) {
             showToast("Please select a specific month to lock/unlock.", 'error');
             return;
         }
@@ -451,16 +444,14 @@ const TreasuryDashboard: React.FC = () => {
     };
 
     return (
-        <div className="space-y-6 py-4" ref={dashboardRef}>
+        <div className="space-y-5 py-4" ref={dashboardRef}>
             {isCurrentPeriodLocked && selectedMonth !== 'all' && (
-                <div className="bg-yellow-50 border-l-4 border-yellow-500 p-4 rounded-r-lg shadow-sm flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                        <Lock className="text-yellow-600" size={24} />
+                <div role="status" className="flex items-center gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
+                    <Lock className="shrink-0 text-amber-700" size={17} />
                         <div>
-                            <h3 className="text-yellow-800 font-bold">PERIOD LOCKED</h3>
-                            <p className="text-yellow-700 text-sm">Financial records for this month are locked and cannot be edited or deleted.</p>
+                            <p className="font-semibold text-amber-900">Period locked</p>
+                            <p className="text-amber-800">Financial records for this month cannot be edited or deleted.</p>
                         </div>
-                    </div>
                 </div>
             )}
 
@@ -468,7 +459,7 @@ const TreasuryDashboard: React.FC = () => {
                 isChurchAdmin={isChurchAdmin}
                 canManageTreasury={canManageTreasury}
                 activeTab={activeTab}
-                selectedMonth={selectedMonth}
+                selectedMonth={rangeStart && rangeEnd ? 'all' : selectedMonth}
                 isCurrentPeriodLocked={isCurrentPeriodLocked}
                 handleTogglePeriodLock={handleTogglePeriodLock}
                 setShowImport={setShowImport}
@@ -496,32 +487,39 @@ const TreasuryDashboard: React.FC = () => {
             <A4ExportModal
                 isOpen={showA4Export}
                 onClose={() => setShowA4Export(false)}
-                rows={aggregatedData}
+                rows={visibleRecords}
                 totals={totals}
-                periodLabel={`${selectedYear}${selectedMonth !== 'all' ? `-${String(Number(selectedMonth) + 1).padStart(2, '0')}` : ''}${selectedSunday ? ` (${selectedSunday})` : ''}`}
+                periodLabel={rangeStart && rangeEnd ? `${rangeStart}-${rangeEnd}` : `${selectedYear}${selectedMonth !== 'all' ? `-${String(Number(selectedMonth) + 1).padStart(2, '0')}` : ''}${selectedSunday ? ` (${selectedSunday})` : ''}`}
                 preparedBy={user?.email || 'Church Treasurer'}
             />
 
-            <TreasurySummaryCards totals={totals} formatCurrency={formatCurrency} />
+            {activeTab !== 'deleted' && <TreasurySummaryCards
+                totals={totals}
+                formatCurrency={formatCurrency}
+                periodLabel={rangeStart && rangeEnd ? `${rangeStart} to ${rangeEnd}` : selectedSunday || `${selectedMonth === 'all' ? 'Jan–Dec' : new Date(0, Number(selectedMonth)).toLocaleString('en', { month: 'long' })} ${selectedYear}`}
+            />}
 
-            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 py-4 border-y border-black mt-8">
-                <div className="flex gap-8">
+            <div className="flex flex-col gap-3 border-b border-[var(--color-border)] sm:flex-row sm:items-end sm:justify-between">
+                <div aria-label="Treasury record sections" className="flex gap-5 overflow-x-auto">
                     <button
-                        className={`text-xs font-mono uppercase tracking-widest transition-colors ${activeTab === 'active' ? 'text-black font-bold' : 'text-gray-400 hover:text-black'}`}
+                        type="button" aria-current={activeTab === 'active' ? 'page' : undefined}
+                        className={`whitespace-nowrap border-b-2 px-1 pb-3 text-sm transition-colors ${activeTab === 'active' ? 'border-blue-700 font-semibold text-blue-800' : 'border-transparent text-gray-500 hover:text-gray-900'}`}
                         onClick={() => setActiveTab('active')}
                     >
                         Transaction History
                     </button>
                     {isChurchAdmin && (
                         <button
-                            className={`text-xs font-mono uppercase tracking-widest transition-colors flex items-center gap-2 ${activeTab === 'deleted' ? 'text-red-600 font-bold' : 'text-gray-400 hover:text-red-600'}`}
+                            type="button" aria-current={activeTab === 'deleted' ? 'page' : undefined}
+                            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-1 pb-3 text-sm transition-colors ${activeTab === 'deleted' ? 'border-red-700 font-semibold text-red-800' : 'border-transparent text-gray-500 hover:text-red-700'}`}
                             onClick={() => setActiveTab('deleted')}
                         >
                             Deleted Records
                         </button>
                     )}
                     <button
-                        className={`text-xs font-mono uppercase tracking-widest transition-colors flex items-center gap-2 ${activeTab === 'faith_promise' ? 'text-black font-bold' : 'text-gray-400 hover:text-black'}`}
+                        type="button" aria-current={activeTab === 'faith_promise' ? 'page' : undefined}
+                        className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-1 pb-3 text-sm transition-colors ${activeTab === 'faith_promise' ? 'border-blue-700 font-semibold text-blue-800' : 'border-transparent text-gray-500 hover:text-gray-900'}`}
                         onClick={() => setActiveTab('faith_promise')}
                     >
                         Faith Promise Ledger
@@ -529,68 +527,83 @@ const TreasuryDashboard: React.FC = () => {
                 </div>
 
                 {activeTab !== 'faith_promise' && (
-                    <div className="flex flex-wrap items-center gap-6">
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase tracking-widest text-gray-400">Year</span>
+                    <div className="flex flex-wrap items-center gap-2 pb-2">
+                        <label className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>Year</span>
                             <select
                                 value={selectedYear}
                                 onChange={(e) => setSelectedYear(parseInt(e.target.value, 10))}
-                                className="bg-transparent border-none text-xs font-mono text-black focus:ring-0 cursor-pointer p-0"
+                                aria-label="Fiscal year"
+                                className="border-0 bg-transparent p-0 text-sm font-medium text-gray-900 focus:ring-0"
                             >
-                                {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+                                {Array.from({ length: new Date().getFullYear() - 2015 + 2 }, (_, index) => 2015 + index).map(y => <option key={y} value={y}>{y}</option>)}
                             </select>
-                        </div>
+                        </label>
 
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase tracking-widest text-gray-400">Month</span>
+                        <label className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>Month</span>
                             <select
                                 value={selectedMonth}
                                 onChange={(e) => setSelectedMonth(e.target.value)}
-                                className="bg-transparent border-none text-xs font-mono text-black focus:ring-0 cursor-pointer p-0"
+                                aria-label="Month"
+                                className="border-0 bg-transparent p-0 text-sm font-medium text-gray-900 focus:ring-0"
                             >
                                 <option value="all">All Months</option>
                                 {Array.from({ length: 12 }, (_, i) => (
                                     <option key={i} value={i.toString()}>{new Date(0, i).toLocaleString('default', { month: 'long' }).toUpperCase()}</option>
                                 ))}
                             </select>
-                        </div>
+                        </label>
 
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase tracking-widest text-gray-400">Date</span>
-                            <div className="flex items-center gap-2">
+                        <div className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>Sunday</span>
                                 <input
                                     type="date"
                                     value={selectedSunday}
                                     onChange={(e) => {
                                         const value = e.target.value;
                                         setSelectedSunday(value);
-                                        if (value) setSelectedYear(parseInt(value.substring(0, 4), 10));
+                                        if (value) {
+                                            setSelectedYear(parseInt(value.substring(0, 4), 10));
+                                            setSelectedMonth(String(parseInt(value.substring(5, 7), 10) - 1));
+                                            setRangeStart('');
+                                            setRangeEnd('');
+                                        }
                                     }}
-                                    className="bg-transparent border-none text-xs font-mono text-black focus:ring-0 p-0"
+                                    aria-label="Exact contribution date"
+                                    className="border-0 bg-transparent p-0 text-sm text-gray-900 focus:ring-0"
                                 />
                                 {selectedSunday && (
                                     <button
                                         type="button"
                                         onClick={() => setSelectedSunday('')}
-                                        className="text-[9px] font-mono uppercase border border-gray-300 px-1 hover:border-black text-gray-600 transition-colors"
+                                        className="text-xs text-blue-700 hover:underline"
                                     >
                                         Clear
                                     </button>
                                 )}
-                            </div>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono uppercase tracking-widest text-gray-400">Sort</span>
+                        <label className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>From</span>
+                            <input type="date" value={rangeStart} max={rangeEnd || undefined} onChange={(event) => { setRangeStart(event.target.value); setSelectedSunday(''); }} aria-label="Range start date" className="w-32 border-0 bg-transparent p-0 text-sm text-gray-900 focus:ring-0" />
+                        </label>
+                        <label className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>To</span>
+                            <input type="date" value={rangeEnd} min={rangeStart || undefined} onChange={(event) => { setRangeEnd(event.target.value); setSelectedSunday(''); }} aria-label="Range end date" className="w-32 border-0 bg-transparent p-0 text-sm text-gray-900 focus:ring-0" />
+                        </label>
+                        <label className="flex h-9 items-center gap-2 rounded-md border border-[var(--color-border)] bg-white px-2.5 text-xs text-gray-600">
+                            <span>Sort</span>
                             <select
                                 value={sortDirection}
                                 onChange={(e) => setSortDirection(e.target.value as 'asc' | 'desc')}
-                                className="bg-transparent border-none text-xs font-mono text-black focus:ring-0 cursor-pointer p-0"
+                                aria-label="Sort direction"
+                                className="border-0 bg-transparent p-0 text-sm font-medium text-gray-900 focus:ring-0"
                             >
                                 <option value="desc">Latest First</option>
                                 <option value="asc">Oldest First</option>
                             </select>
-                        </div>
+                        </label>
                     </div>
                 )}
             </div>
@@ -607,8 +620,7 @@ const TreasuryDashboard: React.FC = () => {
                     loading={loading}
                     activeTab={activeTab}
                     canManageTreasury={canManageTreasury}
-                    showTransactionHistory={showTransactionHistory}
-                    setShowTransactionHistory={setShowTransactionHistory}
+                    onFilteredDataChange={setVisibleRecords}
                     formatCurrency={formatCurrency}
                     openEditModal={openEditModal}
                     prepareDelete={prepareDelete}

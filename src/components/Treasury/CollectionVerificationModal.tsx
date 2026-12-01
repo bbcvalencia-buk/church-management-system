@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { X, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
 import { toCentavos, fromCentavos, formatPHP } from "@/lib/treasuryCalculations";
+import { getLatestSundayISODate } from "@/lib/date";
 import type { AggregatedTransaction } from "./types";
 import { useToast } from "@/contexts/ToastContext";
 
@@ -21,12 +22,19 @@ export const CollectionVerificationModal: React.FC<CollectionVerificationModalPr
 }) => {
     const { showToast } = useToast();
     const [collectionDate, setCollectionDate] = useState<string>(
-        defaultDate || new Date().toISOString().slice(0, 10)
+        defaultDate || getLatestSundayISODate()
     );
     const [countedTithes, setCountedTithes] = useState<string>("");
     const [countedFaithPromise, setCountedFaithPromise] = useState<string>("");
     const [reconciliationNote, setReconciliationNote] = useState<string>("");
     const [finalized, setFinalized] = useState<boolean>(false);
+
+    useEffect(() => {
+        if (isOpen && defaultDate) {
+            setCollectionDate(defaultDate);
+            setFinalized(false);
+        }
+    }, [isOpen, defaultDate]);
 
     const recordedTotals = useMemo(() => {
         const matching = rows.filter((r) => r.date === collectionDate);

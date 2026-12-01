@@ -50,11 +50,14 @@ const FinancialRecordForm: React.FC = () => {
     const { showToast } = useToast();
     const [form, setForm, clearFormDraft] = useSessionDraft<MultiEntryForm>('financial-record-form', INITIAL_STATE);
     const [saving, setSaving] = useState(false);
+    const [checkingPeriod, setCheckingPeriod] = useState(false);
+    const [periodLocked, setPeriodLocked] = useState(false);
 
     // Member Search State
     const [memberSearch, setMemberSearch] = useState("");
     const [members, setMembers] = useState<Member[]>([]);
     const [showMemberResults, setShowMemberResults] = useState(false);
+    const [includeInactiveMembers, setIncludeInactiveMembers] = useState(false);
     const [selectedMember, setSelectedMember, clearMemberDraft] = useSessionValue<Member | null>('financial-record-member', null);
     const [memberRegistryCount, setMemberRegistryCount] = useState<number | null>(null);
 
@@ -90,6 +93,26 @@ const FinancialRecordForm: React.FC = () => {
         fetchMemberRegistryCount();
     }, []);
 
+    useEffect(() => {
+        const checkPeriod = async () => {
+            if (!form.transaction_date) return;
+            setCheckingPeriod(true);
+            try {
+                const locks = await financeService.getFinancialPeriodLocks();
+                const year = Number(form.transaction_date.slice(0, 4));
+                const month = Number(form.transaction_date.slice(5, 7));
+                setPeriodLocked((locks || []).some((lock: { year: number; month: number; unlocked_at: string | null }) => lock.year === year && lock.month === month && lock.unlocked_at === null));
+            } catch (error) {
+                console.error("Error checking financial period lock:", error);
+                setPeriodLocked(false);
+            } finally {
+                setCheckingPeriod(false);
+            }
+        };
+
+        checkPeriod();
+    }, [form.transaction_date]);
+
     // Search Members
     useEffect(() => {
         const query = memberSearch.trim();
@@ -100,7 +123,7 @@ const FinancialRecordForm: React.FC = () => {
         if (query.length > 0) {
             const timeoutId = setTimeout(async () => {
                 try {
-                    const data = await memberService.searchMembers(query);
+                    const data = await memberService.searchMembers(query, 20, includeInactiveMembers ? 'all' : 'active');
                     setMembers(data as Member[]);
                     setShowMemberResults(true);
                 } catch (error) {
@@ -114,7 +137,7 @@ const FinancialRecordForm: React.FC = () => {
             setMembers([]);
             setShowMemberResults(false);
         }
-    }, [memberSearch]);
+    }, [memberSearch, includeInactiveMembers]);
 
     const selectMember = (member: Member) => {
         setSelectedMember(member);
@@ -124,6 +147,12 @@ const FinancialRecordForm: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (checkingPeriod || periodLocked) {
+            showToast(periodLocked ? "This financial period is locked." : "Checking the financial period. Please try again shortly.", 'error');
+            return;
+        }
+        const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+        const addAnother = submitter?.value === 'add-another';
         if (!selectedMember) {
             showToast("Please select a member.", 'error');
             return;
@@ -183,6 +212,7 @@ const FinancialRecordForm: React.FC = () => {
             clearMemberDraft();
             setMemberSearch("");
             showToast("Records saved successfully!", 'success');
+            if (!addAnother) navigate('/finance');
         } catch (err: any) {
             showToast("Error saving records: " + err.message, 'error');
         } finally {
@@ -191,7 +221,7 @@ const FinancialRecordForm: React.FC = () => {
     };
 
     return (
-        <div className="max-w-4xl mx-auto space-y-6 pb-20">
+        <div className="mx-auto max-w-3xl space-y-4 pb-10">
             <div className="flex items-center gap-4">
                 <button
                     onClick={() => navigate(-1)}
@@ -205,17 +235,18 @@ const FinancialRecordForm: React.FC = () => {
                 </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="card-panel p-8 space-y-8 border-t-4 border-t-[var(--color-primary)] bg-white">
+            <form onSubmit={handleSubmit} className="card-panel space-y-5 border border-[var(--color-border)] bg-white p-4 sm:p-6">
 
                 {/* Header Section: Member & Date */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pb-6 border-b border-[var(--color-border)]">
+                <div className="grid grid-cols-1 gap-4 border-b border-[var(--color-border)] pb-5 md:grid-cols-2">
                     <div className="space-y-2 relative">
-                        <label className="text-sm font-bold text-[var(--color-text-muted)]">Member Name</label>
+                        <label htmlFor="contribution-member" className="text-sm font-semibold text-[var(--color-text-main)]">Member</label>
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" size={18} />
                             <input
+                                id="contribution-member"
                                 type="text"
-                                placeholder="Search member..."
+                                placeholder="Search name or member ID"
                                 value={memberSearch}
                                 onChange={(e) => {
                                     setMemberSearch(e.target.value);
@@ -223,7 +254,7 @@ const FinancialRecordForm: React.FC = () => {
                                         setSelectedMember(null); // Clear selection if user types
                                     }
                                 }}
-                                className={`w-full pl-10 bg-[var(--color-bg)] border rounded-none p-3 text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all
+                                className={`h-10 w-full rounded-md border bg-white pl-10 pr-3 text-sm text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50 transition-all
                                     ${selectedMember ? 'border-green-500/50' : 'border-[var(--color-border)]'}
                                 `}
                             />
@@ -235,14 +266,14 @@ const FinancialRecordForm: React.FC = () => {
                                                 key={m.id}
                                                 type="button"
                                                 onClick={() => selectMember(m)}
-                                                className="w-full text-left p-3 hover:bg-gray-50 flex items-center gap-3 border-b border-[var(--color-border)] last:border-0"
+                                                className="flex w-full items-center gap-3 border-b border-[var(--color-border)] p-2.5 text-left text-sm last:border-0 hover:bg-gray-50"
                                             >
                                                 <div className="w-8 h-8 rounded-none bg-[var(--color-primary)]/10 text-[var(--color-primary)] flex items-center justify-center text-xs font-bold">
                                                     {(m.first_name?.[0] || 'U')}{(m.surname?.[0] || 'M')}
                                                 </div>
                                                 <div>
                                                     <p className="font-medium text-[var(--color-text-main)]">{m.first_name} {m.surname}</p>
-                                                    <p className="text-xs text-[var(--color-text-muted)]">ID: {m.id_number}</p>
+                                                    <p className="text-xs text-[var(--color-text-muted)]">ID: {m.member_number || m.id_number} · <span className={m.membership_status === 'active' ? 'text-emerald-700' : 'text-amber-700'}>{m.membership_status.replace('_', ' ')}</span></p>
                                                 </div>
                                             </button>
                                         ))
@@ -256,6 +287,13 @@ const FinancialRecordForm: React.FC = () => {
                                 </div>
                             )}
                         </div>
+                        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                            <input type="checkbox" checked={includeInactiveMembers} onChange={(event) => setIncludeInactiveMembers(event.target.checked)} className="rounded border-gray-300" />
+                            Include inactive members
+                        </label>
+                        {selectedMember && selectedMember.membership_status !== 'active' && (
+                            <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">This member is {selectedMember.membership_status.replace('_', ' ')}. The contribution will be recorded without changing their membership status.</p>
+                        )}
                         {memberRegistryCount === 0 && (
                             <p className="text-xs text-amber-700">
                                 This is a new system with no member records yet. Add members in the Members Directory first.
@@ -264,124 +302,147 @@ const FinancialRecordForm: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-sm font-bold text-[var(--color-text-muted)]">Contribution Date (Sunday)</label>
+                        <label htmlFor="contribution-date" className="text-sm font-semibold text-[var(--color-text-main)]">Contribution date</label>
                         <div className="relative">
                             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" size={18} />
                             <input
+                                id="contribution-date"
                                 type="date"
+                                required
                                 value={form.transaction_date}
                                 onChange={(e) => setForm({ ...form, transaction_date: e.target.value })}
-                                className="w-full pl-10 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50"
+                                className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white pl-10 pr-3 text-sm text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50"
                             />
                         </div>
+                        {periodLocked && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">This period is locked. Contributions cannot be added for this date.</p>}
                     </div>
                 </div>
 
                 {/* Amounts Section */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
                     {/* Tithe */}
                     <div className="space-y-2">
-                        <label className="text-sm font-bold text-[var(--color-primary)] flex items-center gap-2">
+                        <label htmlFor="tithe-amount" className="text-sm font-semibold text-[var(--color-text-main)] flex items-center gap-2">
                             <Info size={14} /> Tithe Encl.
                         </label>
                         <div className="relative group">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-mono">₱</span>
                             <input
+                                id="tithe-amount"
                                 type="number"
                                 min="0"
-                                step="any" // Allow decimals
+                                step="0.01"
                                 placeholder="0.00"
                                 value={form.tithe_amount}
                                 onChange={(e) => setForm({ ...form, tithe_amount: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                                className="w-full pl-8 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] font-mono focus:border-[var(--color-primary)]/50 focus:ring-1 focus:ring-[var(--color-primary)]/50 transition-colors"
+                                className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm text-[var(--color-text-main)] focus:border-[var(--color-primary)]/50 focus:ring-1 focus:ring-[var(--color-primary)]/50 transition-colors"
                             />
                         </div>
                     </div>
 
                     {/* Faith Promise */}
                     <div className="space-y-2">
-                        <label className="text-sm font-bold text-green-400 flex items-center gap-2">
+                        <label htmlFor="faith-promise-amount" className="text-sm font-semibold text-[var(--color-text-main)] flex items-center gap-2">
                             <Info size={14} /> Faith Promise
                         </label>
                         <div className="relative group">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-mono">₱</span>
                             <input
+                                id="faith-promise-amount"
                                 type="number"
                                 min="0"
-                                step="any"
+                                step="0.01"
                                 placeholder="0.00"
                                 value={form.faith_promise_amount}
                                 onChange={(e) => setForm({ ...form, faith_promise_amount: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                                className="w-full pl-8 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] font-mono focus:border-green-500/50 focus:ring-1 focus:ring-green-500/50 transition-colors"
+                                className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm text-[var(--color-text-main)] focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
                             />
                         </div>
                     </div>
 
                     {/* Love Gift */}
                     <div className="space-y-2">
-                        <label className="text-sm font-bold text-pink-400 flex items-center gap-2">
+                        <label htmlFor="love-gift-amount" className="text-sm font-semibold text-[var(--color-text-main)] flex items-center gap-2">
                             <Info size={14} /> Love Gift
                         </label>
                         <div className="relative group">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-mono">₱</span>
                             <input
+                                id="love-gift-amount"
                                 type="number"
                                 min="0"
-                                step="any"
+                                step="0.01"
                                 placeholder="0.00"
                                 value={form.love_gift_amount}
                                 onChange={(e) => setForm({ ...form, love_gift_amount: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                                className="w-full pl-8 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] font-mono focus:border-pink-500/50 focus:ring-1 focus:ring-pink-500/50 transition-colors"
+                                className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm text-[var(--color-text-main)] focus:border-gray-500/50 focus:ring-1 focus:ring-gray-500/50 transition-colors"
                             />
                         </div>
                     </div>
 
                     {/* Specific Pledge */}
-                    <div className="md:col-span-2 p-5 bg-yellow-500/5 rounded-none border border-yellow-500/20 mt-2">
-                        <label className="text-sm font-bold text-yellow-500 flex items-center gap-2 mb-3">
+                    <div className="rounded-md border border-[var(--color-border)] bg-gray-50 p-4 md:col-span-2">
+                        <p className="mb-3 text-sm font-semibold text-[var(--color-text-main)] flex items-center gap-2">
                             <TargetIcon /> Specific Pledge
-                        </label>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="relative">
+                        </p>
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            <label htmlFor="pledge-amount" className="space-y-1 text-xs font-medium text-gray-600">
+                                Amount
+                                <div className="relative">
                                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-mono">₱</span>
                                 <input
+                                    id="pledge-amount"
                                     type="number"
                                     min="0"
-                                    step="any"
+                                    step="0.01"
                                     placeholder="0.00"
                                     value={form.pledge_amount}
                                     onChange={(e) => setForm({ ...form, pledge_amount: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                                    className="w-full pl-8 bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] font-mono focus:border-yellow-500/50 focus:ring-1 focus:ring-yellow-500/50 transition-colors"
+                                    className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm text-[var(--color-text-main)] focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
                                 />
-                            </div>
-                            <select
-                                value={form.pledge_purpose}
-                                onChange={(e) => setForm({ ...form, pledge_purpose: e.target.value })}
-                                className="w-full bg-[var(--color-bg)] border border-[var(--color-border)] rounded-none p-3 text-[var(--color-text-main)] focus:border-yellow-500/50 focus:ring-1 focus:ring-yellow-500/50 transition-colors"
-                            >
-                                <option value="" disabled>Select Purpose...</option>
-                                <option value="Building Fund">Building Fund</option>
-                                <option value="Missions">Missions (General)</option>
-                                <option value="Flower Fund">Flower Fund</option>
-                                <option value="Youth Ministry">Youth Ministry</option>
-                                <option value="Music Ministry">Music Ministry</option>
-                                <option value="Other">Other</option>
-                            </select>
+                                </div>
+                            </label>
+                            <label htmlFor="pledge-purpose" className="space-y-1 text-xs font-medium text-gray-600">
+                                Purpose
+                                <select
+                                    id="pledge-purpose"
+                                    value={form.pledge_purpose}
+                                    onChange={(e) => setForm({ ...form, pledge_purpose: e.target.value })}
+                                    className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white px-3 text-sm text-[var(--color-text-main)] focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
+                                >
+                                    <option value="">Select purpose</option>
+                                    <option value="Building Fund">Building Fund</option>
+                                    <option value="Missions">Missions (General)</option>
+                                    <option value="Flower Fund">Flower Fund</option>
+                                    <option value="Youth Ministry">Youth Ministry</option>
+                                    <option value="Music Ministry">Music Ministry</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </label>
                         </div>
                     </div>
 
                 </div>
 
-                <div className="pt-6 flex justify-end">
+                <div className="flex flex-col-reverse justify-between gap-2 border-t border-[var(--color-border)] pt-4 sm:flex-row">
+                    <div className="flex gap-2">
+                        <button type="button" onClick={() => navigate('/finance')} className="h-10 rounded-md px-4 text-sm font-medium text-gray-600 hover:bg-gray-100">Cancel</button>
+                    </div>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row">
                     <button
                         type="submit"
+                        name="save-mode"
+                        value="add-another"
                         disabled={saving}
-                        className="bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] text-[var(--color-text-main)] px-8 py-3 rounded-none font-medium transition-all flex items-center gap-2 disabled:opacity-50 hover:scale-105 active:scale-95"
+                        className="h-10 rounded-md border border-[var(--color-border)] bg-white px-4 text-sm font-medium text-[var(--color-text-main)] transition-colors hover:bg-gray-50 disabled:opacity-50"
                     >
-                        <Save size={18} />
-                        {saving ? 'Saving...' : 'Save Record'}
+                        {saving ? 'Saving...' : 'Save and Add Another'}
                     </button>
+                    <button type="submit" name="save-mode" value="finish" disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
+                        <Save size={16} /> {saving ? 'Saving...' : 'Save Record'}
+                    </button>
+                    </div>
                 </div>
             </form>
         </div>

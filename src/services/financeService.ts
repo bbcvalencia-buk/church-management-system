@@ -7,7 +7,7 @@ import type { FinancialRecord, FaithPromiseLedger } from "../types";
 export const getFinancialRecords = async (start: string, end: string, activeTab: 'active' | 'deleted' | 'faith_promise'): Promise<any[]> => {
     let query = supabase
         .from('financial_records')
-        .select('id, member_id, transaction_date, transaction_type, amount, pledge_purpose, deleted_at, members(first_name, surname)')
+        .select('id, member_id, transaction_date, transaction_type, amount, pledge_purpose, deleted_at, members(first_name, surname, membership_status)')
         .gte('transaction_date', start)
         .lte('transaction_date', end)
         .order('transaction_date', { ascending: false });

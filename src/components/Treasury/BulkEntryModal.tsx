@@ -3,12 +3,14 @@ import { X, Plus, Trash2, AlertTriangle, CheckCircle2, Save } from "lucide-react
 import { supabase } from "@/lib/supabase";
 import * as financeService from "@/services/financeService";
 import { calculateBulkTotals, formatPHP, toCentavos, fromCentavos } from "@/lib/treasuryCalculations";
+import { getLatestSundayISODate } from "@/lib/date";
 import { useToast } from "@/contexts/ToastContext";
 
 interface MemberOption {
     id: string;
     first_name: string;
     surname: string;
+    membership_status: 'active' | 'inactive' | 'under_discipline';
 }
 
 interface BulkRow {
@@ -45,9 +47,10 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
     const { showToast } = useToast();
     const [members, setMembers] = useState<MemberOption[]>([]);
     const [collectionDate, setCollectionDate] = useState<string>(
-        defaultDate || new Date().toISOString().slice(0, 10)
+        defaultDate || getLatestSundayISODate()
     );
     const [sessionRef, setSessionRef] = useState<string>("");
+    const [includeInactiveMembers, setIncludeInactiveMembers] = useState(false);
     const [rows, setRows] = useState<BulkRow[]>([createEmptyRow(), createEmptyRow(), createEmptyRow()]);
     const [showReview, setShowReview] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -55,11 +58,14 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
 
     useEffect(() => {
         if (!isOpen) return;
+        if (defaultDate) setCollectionDate(defaultDate);
         const loadMembers = async () => {
-            const { data, error } = await supabase
+            let req = supabase
                 .from("members")
-                .select("id, first_name, surname")
+                .select("id, first_name, surname, membership_status")
                 .order("surname", { ascending: true });
+            if (!includeInactiveMembers) req.eq('membership_status', 'active');
+            const { data, error } = await req;
             if (!error && data) {
                 setMembers(data);
             }
@@ -77,7 +83,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
         } catch {
             // ignore storage errors
         }
-    }, [isOpen]);
+    }, [isOpen, includeInactiveMembers, defaultDate]);
 
     const restoreDraft = () => {
         try {
@@ -86,6 +92,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
             const parsed = JSON.parse(saved);
             if (parsed.collectionDate) setCollectionDate(parsed.collectionDate);
             if (parsed.sessionRef) setSessionRef(parsed.sessionRef);
+            setIncludeInactiveMembers(Boolean(parsed.includeInactiveMembers));
             if (Array.isArray(parsed.rows) && parsed.rows.length > 0) setRows(parsed.rows);
             setHasDraft(false);
             showToast("Draft restored.", "success");
@@ -98,7 +105,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
         try {
             localStorage.setItem(
                 DRAFT_STORAGE_KEY,
-                JSON.stringify({ collectionDate, sessionRef, rows, savedAt: new Date().toISOString() })
+                JSON.stringify({ collectionDate, sessionRef, includeInactiveMembers, rows, savedAt: new Date().toISOString() })
             );
             showToast("Draft saved locally.", "success");
         } catch {
@@ -152,6 +159,10 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
             showToast("Please enter at least one member with a Tithe or Faith Promise amount.", "error");
             return;
         }
+        if (duplicateMemberIds.size > 0) {
+            showToast("Remove duplicate member rows before submitting the collection.", "error");
+            return;
+        }
 
         const records: Array<{
             member_id: string;
@@ -202,8 +213,8 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+            <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
                     <div>
                         <h2 className="text-lg font-semibold text-gray-900">Bulk Sunday Collection Entry</h2>
                         <p className="text-xs text-gray-500">Record multiple Tithes and Faith Promise contributions atomically</p>
@@ -227,7 +238,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                     </div>
                 )}
 
-                <div className="p-6 overflow-y-auto flex-1 space-y-4">
+                <div className="flex-1 space-y-4 overflow-y-auto p-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label className="block text-xs font-medium text-gray-700 mb-1">Collection Date</label>
@@ -249,6 +260,10 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                             />
                         </div>
                     </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-gray-600">
+                        <input type="checkbox" checked={includeInactiveMembers} onChange={(event) => setIncludeInactiveMembers(event.target.checked)} className="rounded border-gray-300" />
+                        Include inactive members in the list
+                    </label>
 
                     {duplicateMemberIds.size > 0 && (
                         <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 px-4 py-2 rounded-lg text-xs">
@@ -281,9 +296,9 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                                                     className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
                                                 >
                                                     <option value="">-- Select Member --</option>
-                                                    {members.map((m) => (
+                                {members.map((m) => (
                                                         <option key={m.id} value={m.id}>
-                                                            {m.surname}, {m.first_name}
+                                                            {m.surname}, {m.first_name}{m.membership_status !== 'active' ? ` (${m.membership_status.replace('_', ' ')})` : ''}
                                                         </option>
                                                     ))}
                                                 </select>
@@ -388,7 +403,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                             <button
                                 type="button"
                                 onClick={() => setShowReview(true)}
-                                disabled={validRows.length === 0}
+                                disabled={validRows.length === 0 || duplicateMemberIds.size > 0}
                                 className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
                             >
                                 Review Batch ({validRows.length})

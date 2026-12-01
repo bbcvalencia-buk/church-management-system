@@ -1,14 +1,14 @@
 import React, { useRef, useState } from "react";
 import { X, Download, FileText, Image as ImageIcon, Table } from "lucide-react";
+import type { A4Dpi, A4Orientation } from "@/lib/a4ExportEngine";
 import {
-    type A4Dpi,
-    type A4Orientation,
     A4_DIMENSIONS_PX,
     exportElementToA4Image,
     exportElementToA4Pdf,
     exportTransactionsToCsv
 } from "@/lib/a4ExportEngine";
 import { formatPHP } from "@/lib/treasuryCalculations";
+import { getManilaIsoDate, sanitizeFilenamePart } from "@/lib/exportFilename";
 import type { AggregatedTransaction } from "./types";
 import { useToast } from "@/contexts/ToastContext";
 
@@ -39,12 +39,13 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
     const printRef = useRef<HTMLDivElement>(null);
     const [orientation, setOrientation] = useState<A4Orientation>("portrait");
     const [dpi, setDpi] = useState<A4Dpi>(300);
+    const [previewZoom, setPreviewZoom] = useState(0.75);
     const [exporting, setExporting] = useState(false);
 
     if (!isOpen) return null;
 
     const targetPx = A4_DIMENSIONS_PX[dpi][orientation];
-    const baseFilename = `treasury-report-${periodLabel.replace(/[^a-zA-Z0-9-_]/g, "_")}`;
+    const baseFilename = `Church_Treasury_Report_${sanitizeFilenamePart(periodLabel)}_${getManilaIsoDate()}`;
 
     const handleImageExport = async (format: "png" | "jpeg") => {
         if (!printRef.current) return;
@@ -87,8 +88,8 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+            <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
                     <div>
                         <h2 className="text-lg font-semibold text-gray-900">A4 Print-Ready Report Export</h2>
                         <p className="text-xs text-gray-500">
@@ -100,8 +101,8 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                     </button>
                 </div>
 
-                <div className="px-6 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-4 py-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
                         <div>
                             <label className="text-xs font-medium text-gray-600 mr-2">Orientation:</label>
                             <select
@@ -112,6 +113,11 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                                 <option value="portrait">A4 Portrait</option>
                                 <option value="landscape">A4 Landscape</option>
                             </select>
+                        </div>
+                        <div className="flex items-center gap-1 rounded-md border border-gray-200 bg-white p-1">
+                            {[['Fit', Math.min(1, (window.innerWidth - 64) / (orientation === 'portrait' ? 794 : 1123))], ['75%', 0.75], ['100%', 1], ['125%', 1.25]].map(([label, zoom]) => (
+                                <button key={label} type="button" onClick={() => setPreviewZoom(Number(zoom))} className={`rounded px-2 py-1 text-xs ${previewZoom === Number(zoom) ? 'bg-slate-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{label}</button>
+                            ))}
                         </div>
                         <div>
                             <label className="text-xs font-medium text-gray-600 mr-2">Resolution:</label>
@@ -162,14 +168,18 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-auto bg-gray-200 p-6 flex justify-center">
+                <div className="flex-1 overflow-auto bg-gray-100 p-4">
+                    <div
+                        className="mx-auto w-fit origin-top"
+                        style={{
+                            transform: `scale(${previewZoom})`,
+                            transformOrigin: 'top center'
+                        }}
+                    >
                     <div
                         ref={printRef}
-                        className="bg-white shadow-md text-gray-900 p-10"
-                        style={{
-                            width: orientation === "portrait" ? "794px" : "1123px",
-                            minHeight: orientation === "portrait" ? "1123px" : "794px"
-                        }}
+                        className="bg-white p-8 text-gray-900 shadow-sm"
+                        style={{ width: orientation === "portrait" ? "794px" : "1123px", minHeight: orientation === "portrait" ? "1123px" : "794px" }}
                     >
                         <div className="border-b-2 border-gray-800 pb-4 mb-6 flex justify-between items-end">
                             <div>
@@ -178,12 +188,12 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                                 <p className="text-sm text-gray-600 mt-1">Reporting Period: {periodLabel}</p>
                             </div>
                             <div className="text-right text-xs text-gray-500">
-                                <p>Generated: {new Date().toLocaleDateString("en-PH")}</p>
+                                <p>Generated: {new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date())}</p>
                                 <p>Prepared By: {preparedBy}</p>
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-4 gap-3 mb-6">
+                        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
                             <div className="border border-gray-200 p-3 rounded">
                                 <p className="text-[10px] uppercase text-gray-500">Total Tithes</p>
                                 <p className="text-base font-bold">{formatPHP(totals.tithe)}</p>
@@ -195,6 +205,10 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                             <div className="border border-gray-200 p-3 rounded">
                                 <p className="text-[10px] uppercase text-gray-500">Love Gifts</p>
                                 <p className="text-base font-bold">{formatPHP(totals.love_gift)}</p>
+                            </div>
+                            <div className="border border-gray-200 p-3 rounded">
+                                <p className="text-[10px] uppercase text-gray-500">Pledges</p>
+                                <p className="text-base font-bold">{formatPHP(totals.pledge)}</p>
                             </div>
                             <div className="border border-gray-200 p-3 rounded">
                                 <p className="text-[10px] uppercase text-gray-500">Grand Total</p>
@@ -209,6 +223,8 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                                     <th className="py-2 pr-2">Member</th>
                                     <th className="py-2 pr-2 text-right">Tithes</th>
                                     <th className="py-2 pr-2 text-right">Faith Promise</th>
+                                    <th className="py-2 pr-2 text-right">Love Gift</th>
+                                    <th className="py-2 pr-2 text-right">Pledge</th>
                                     <th className="py-2 text-right">Total</th>
                                 </tr>
                             </thead>
@@ -219,6 +235,8 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                                         <td className="py-1.5 pr-2">{r.member_name}</td>
                                         <td className="py-1.5 pr-2 text-right">{formatPHP(r.tithe)}</td>
                                         <td className="py-1.5 pr-2 text-right">{formatPHP(r.faith_promise)}</td>
+                                        <td className="py-1.5 pr-2 text-right">{formatPHP(r.love_gift)}</td>
+                                        <td className="py-1.5 pr-2 text-right">{formatPHP(r.pledge)}</td>
                                         <td className="py-1.5 text-right font-medium">{formatPHP(r.total)}</td>
                                     </tr>
                                 ))}
@@ -228,6 +246,8 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                                     <td colSpan={2} className="py-2">Grand Total ({rows.length} entries)</td>
                                     <td className="py-2 pr-2 text-right">{formatPHP(totals.tithe)}</td>
                                     <td className="py-2 pr-2 text-right">{formatPHP(totals.faith_promise)}</td>
+                                    <td className="py-2 pr-2 text-right">{formatPHP(totals.love_gift)}</td>
+                                    <td className="py-2 pr-2 text-right">{formatPHP(totals.pledge)}</td>
                                     <td className="py-2 text-right">{formatPHP(totals.total)}</td>
                                 </tr>
                             </tfoot>
@@ -237,6 +257,7 @@ export const A4ExportModal: React.FC<A4ExportModalProps> = ({
                             <span>Confidential — For Church Treasury &amp; Audit Use Only</span>
                             <span>Page 1</span>
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>

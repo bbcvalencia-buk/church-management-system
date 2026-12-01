@@ -107,6 +107,7 @@ const formatAmount = (value: number, showDashForZero = true) => {
 const FinancialReportPrint: React.FC = () => {
     const [year, setYear] = useState(2026);
     const [selectedMemberId, setSelectedMemberId] = useState<string>("all");
+    const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
     const [includeLoveGifts, setIncludeLoveGifts] = useState(true);
     const [includePledges, setIncludePledges] = useState(true);
     const [showOnlyGiftAndPledgeContributors, setShowOnlyGiftAndPledgeContributors] = useState(true);
@@ -136,7 +137,7 @@ const FinancialReportPrint: React.FC = () => {
 
     useEffect(() => {
         generateReport();
-    }, [year, selectedMemberId, showOnlyGiftAndPledgeContributors, includeLoveGifts, includePledges, members]);
+    }, [year, selectedMemberId, memberStatusFilter, showOnlyGiftAndPledgeContributors, includeLoveGifts, includePledges, members]);
 
     const isIncludedOtherType = (type: FinancialRecord["transaction_type"]) => {
         if (type === "love_gift") return includeLoveGifts;
@@ -197,6 +198,12 @@ const FinancialReportPrint: React.FC = () => {
                 if (surnameCompare !== 0) return surnameCompare;
                 return a.member.first_name.localeCompare(b.member.first_name);
             });
+
+            if (memberStatusFilter !== 'all') {
+                sortedData = sortedData.filter(({ member }) => memberStatusFilter === 'active'
+                    ? member.membership_status === 'active'
+                    : member.membership_status !== 'active');
+            }
 
             if (showOnlyGiftAndPledgeContributors && selectedMemberId === "all" && (includeLoveGifts || includePledges)) {
                 sortedData = sortedData.filter((entry) =>
@@ -392,7 +399,7 @@ const FinancialReportPrint: React.FC = () => {
     };
 
     const handleDownloadPng = async () => {
-        if (!reportRef.current || reportData.length === 0) return;
+        if (!reportRef.current || reportData.length !== 1) return;
         setGeneratingPng(true);
         try {
             // Exact ISO A4 Portrait at 300 DPI: 2480 x 3508 px
@@ -404,10 +411,8 @@ const FinancialReportPrint: React.FC = () => {
                 skipFonts: false
             });
             const link = document.createElement('a');
-            const singleMember = reportData.length === 1 ? reportData[0].member : null;
-            link.download = singleMember
-                ? buildIndividualStatementFilename(`${singleMember.first_name} ${singleMember.surname}`, year, "png")
-                : `Church_Financial_Statements_${year}.png`;
+            const singleMember = reportData[0].member;
+            link.download = buildIndividualStatementFilename(`${singleMember.first_name} ${singleMember.surname}`, year, "png");
             link.href = dataUrl;
             link.click();
         } catch (error) {
@@ -543,7 +548,9 @@ const FinancialReportPrint: React.FC = () => {
                 pdf.text(noteText, margin, pageHeight - 9);
             });
 
-            pdf.save(`Individual_Financial_Statement_${year}.pdf`);
+            pdf.save(reportData.length === 1
+                ? buildIndividualStatementFilename(`${reportData[0].member.first_name} ${reportData[0].member.surname}`, year, "pdf")
+                : buildAllMembersStatementFilename(year));
         } catch (error) {
             console.error("PDF generation failed:", error);
             alert("Failed to generate PDF: " + (error as Error).message);
@@ -595,11 +602,12 @@ const FinancialReportPrint: React.FC = () => {
 
     return (
         <div className="min-h-screen bg-[var(--color-bg)]">
-            <div className="p-6 border-b border-[var(--color-border)] space-y-6 bg-white shadow-sm">
+            <div className="space-y-4 border-b border-[var(--color-border)] bg-white px-4 py-4 sm:px-6">
                 <div className="flex items-center justify-between">
-                    <h1 className="text-xl font-bold flex items-center gap-2 text-[var(--color-text-main)]">
-                        <Printer size={20} className="text-[var(--color-primary)]" /> Report Configuration
-                    </h1>
+                    <div>
+                        <h1 className="flex items-center gap-2 text-xl font-semibold text-[var(--color-text-main)]"><Printer size={18} className="text-blue-700" /> Financial Statements</h1>
+                        <p className="mt-1 text-sm text-[var(--color-text-muted)]">Configure the fiscal year and members, then export or print the A4 preview.</p>
+                    </div>
                     <button
                         onClick={() => window.history.back()}
                         className="text-sm font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-text-main)] flex items-center gap-1 transition-colors"
@@ -608,10 +616,11 @@ const FinancialReportPrint: React.FC = () => {
                     </button>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                     <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Fiscal Year</label>
+                        <label htmlFor="statement-year" className="text-xs font-semibold text-[var(--color-text-muted)]">Fiscal year</label>
                         <select
+                            id="statement-year"
                             value={year}
                             onChange={(e) => setYear(parseInt(e.target.value, 10))}
                             className="form-control"
@@ -623,8 +632,9 @@ const FinancialReportPrint: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Select Member</label>
+                        <label htmlFor="statement-member" className="text-xs font-semibold text-[var(--color-text-muted)]">Member</label>
                         <select
+                            id="statement-member"
                             value={selectedMemberId}
                             onChange={(e) => setSelectedMemberId(e.target.value)}
                             className="form-control"
@@ -635,10 +645,19 @@ const FinancialReportPrint: React.FC = () => {
                             ))}
                         </select>
                     </div>
+
+                    <div className="space-y-2">
+                        <label htmlFor="statement-member-status" className="text-xs font-semibold text-[var(--color-text-muted)]">Member status</label>
+                        <select id="statement-member-status" value={memberStatusFilter} onChange={(event) => setMemberStatusFilter(event.target.value as typeof memberStatusFilter)} className="form-control">
+                            <option value="all">All statuses</option>
+                            <option value="active">Active members</option>
+                            <option value="inactive">Inactive members</option>
+                        </select>
+                    </div>
                 </div>
 
-                <div className="p-4 bg-[var(--color-primary)]/10 rounded-none border border-[var(--color-primary)]/20 flex items-center justify-between flex-wrap gap-4">
-                    <div className="flex items-center gap-6 flex-wrap">
+                <div className="flex flex-wrap items-center justify-between gap-3 border border-[var(--color-border)] bg-gray-50 px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                         <label className="flex items-center gap-2 cursor-pointer group">
                             <input
                                 type="checkbox"
@@ -671,11 +690,11 @@ const FinancialReportPrint: React.FC = () => {
                     <div className="flex items-center gap-2">
                         <button
                             onClick={handleDownloadPng}
-                            disabled={generatingPng || loading || reportData.length === 0}
+                            disabled={generatingPng || loading || reportData.length !== 1}
                             className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-4 py-2 rounded-none font-bold flex items-center gap-2 transition-colors disabled:opacity-50"
                         >
                             {generatingPng ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
-                            Download PNG
+                            PNG (single member)
                         </button>
                         <button
                             onClick={handleDownloadPdf}
