@@ -42,6 +42,7 @@ import { TransactionTable } from "@/components/Treasury/TransactionTable";
 import { EditTransactionModal } from "@/components/Treasury/EditTransactionModal";
 import { BulkEntryModal } from "@/components/Treasury/BulkEntryModal";
 import { A4ExportModal } from "@/components/Treasury/A4ExportModal";
+import { CollectionVerificationModal } from "@/components/Treasury/CollectionVerificationModal";
 import type { AggregatedTransaction, EditTransactionForm } from "@/components/Treasury/types";
 import { EMPTY_EDIT_FORM } from "@/components/Treasury/types";
 
@@ -129,6 +130,7 @@ const TreasuryDashboard: React.FC = () => {
     const [showImport, setShowImport] = useState(false);
     const [showBulkEntry, setShowBulkEntry] = useState(false);
     const [showA4Export, setShowA4Export] = useState(false);
+    const [showVerification, setShowVerification] = useState(false);
     const [showTransactionHistory, setShowTransactionHistory] = useState(false);
     const initializedFiltersRef = useRef(false);
     const dashboardRef = useRef<HTMLDivElement>(null);
@@ -473,6 +475,15 @@ const TreasuryDashboard: React.FC = () => {
                 setShowPledgeForm={setShowPledgeForm}
                 setShowBulkEntry={setShowBulkEntry}
                 setShowA4Export={setShowA4Export}
+                setShowVerification={setShowVerification}
+            />
+
+            <CollectionVerificationModal
+                isOpen={showVerification}
+                onClose={() => setShowVerification(false)}
+                rows={aggregatedData}
+                defaultDate={selectedSunday || undefined}
+                verifiedBy={user?.email || 'Church Treasurer'}
             />
 
             <BulkEntryModal

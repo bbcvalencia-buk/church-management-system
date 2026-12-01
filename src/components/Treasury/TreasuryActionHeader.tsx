@@ -13,6 +13,7 @@ interface TreasuryActionHeaderProps {
     setShowPledgeForm: (show: boolean) => void;
     setShowBulkEntry?: (show: boolean) => void;
     setShowA4Export?: (show: boolean) => void;
+    setShowVerification?: (show: boolean) => void;
 }
 
 export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
@@ -25,7 +26,8 @@ export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
     setShowImport,
     setShowPledgeForm,
     setShowBulkEntry,
-    setShowA4Export
+    setShowA4Export,
+    setShowVerification
 }) => {
     return (
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -64,6 +66,14 @@ export const TreasuryActionHeader: React.FC<TreasuryActionHeaderProps> = ({
                     >
                         <Printer size={18} />
                         <span>Export A4</span>
+                    </button>
+                )}
+                {canManageTreasury && activeTab !== 'faith_promise' && setShowVerification && (
+                    <button
+                        onClick={() => setShowVerification(true)}
+                        className="bg-white border border-[var(--color-border)] hover:bg-gray-50 text-[var(--color-text-main)] px-4 py-2 rounded-none flex items-center gap-2 transition-colors shadow-sm"
+                    >
+                        <span>Verify Collection</span>
                     </button>
                 )}
                 {canManageTreasury && activeTab !== 'faith_promise' && setShowBulkEntry && (
