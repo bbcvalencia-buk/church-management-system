@@ -16,37 +16,37 @@ interface TreasurySummaryCardsProps {
 
 export const TreasurySummaryCards: React.FC<TreasurySummaryCardsProps> = ({ totals, formatCurrency }) => {
     return (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-px bg-[var(--color-border)] border border-[var(--color-border)] mb-12">
-            <div className="p-8 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-start mb-12">
-                    <p className="text-[10px] text-[var(--color-text-muted)] font-mono uppercase tracking-widest">Total Tithes</p>
-                    <DollarSign size={16} className="text-gray-300" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-[var(--color-border)] border border-[var(--color-border)] mb-6">
+            <div className="p-4 bg-white flex flex-col justify-between">
+                <div className="flex justify-between items-center mb-2">
+                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Total Tithes</p>
+                    <DollarSign size={14} className="text-gray-300" />
                 </div>
-                <h3 className="text-4xl font-normal tracking-tighter text-[var(--color-text-main)]" style={{ fontFamily: "var(--font-display, inherit)" }}>{formatCurrency(totals.tithe)}</h3>
+                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.tithe)}</h3>
             </div>
 
-            <div className="p-8 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-start mb-12">
-                    <p className="text-[10px] text-[var(--color-text-muted)] font-mono uppercase tracking-widest">Faith Promise</p>
-                    <CreditCard size={16} className="text-gray-300" />
+            <div className="p-4 bg-white flex flex-col justify-between">
+                <div className="flex justify-between items-center mb-2">
+                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Faith Promise</p>
+                    <CreditCard size={14} className="text-gray-300" />
                 </div>
-                <h3 className="text-4xl font-normal tracking-tighter text-[var(--color-text-main)]" style={{ fontFamily: "var(--font-display, inherit)" }}>{formatCurrency(totals.faith_promise)}</h3>
+                <h3 className="text-2xl font-semibold tracking-tight text-blue-700">{formatCurrency(totals.faith_promise)}</h3>
             </div>
 
-            <div className="p-8 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-start mb-12">
-                    <p className="text-[10px] text-[var(--color-text-muted)] font-mono uppercase tracking-widest">Love Gifts</p>
-                    <PieChart size={16} className="text-gray-300" />
+            <div className="p-4 bg-white flex flex-col justify-between">
+                <div className="flex justify-between items-center mb-2">
+                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Love Gifts</p>
+                    <PieChart size={14} className="text-gray-300" />
                 </div>
-                <h3 className="text-4xl font-normal tracking-tighter text-[var(--color-text-main)]" style={{ fontFamily: "var(--font-display, inherit)" }}>{formatCurrency(totals.love_gift)}</h3>
+                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.love_gift)}</h3>
             </div>
 
-            <div className="p-8 bg-white flex flex-col justify-between">
-                <div className="flex justify-between items-start mb-12">
-                    <p className="text-[10px] text-[var(--color-text-muted)] font-mono uppercase tracking-widest">Pledges</p>
-                    <PieChart size={16} className="text-gray-300" />
+            <div className="p-4 bg-white flex flex-col justify-between">
+                <div className="flex justify-between items-center mb-2">
+                    <p className="text-[11px] text-[var(--color-text-muted)] font-mono uppercase tracking-wider">Pledges</p>
+                    <PieChart size={14} className="text-gray-300" />
                 </div>
-                <h3 className="text-4xl font-normal tracking-tighter text-[var(--color-text-main)]" style={{ fontFamily: "var(--font-display, inherit)" }}>{formatCurrency(totals.pledge)}</h3>
+                <h3 className="text-2xl font-semibold tracking-tight text-[var(--color-text-main)]">{formatCurrency(totals.pledge)}</h3>
             </div>
         </div>
     );
