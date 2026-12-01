@@ -4,6 +4,7 @@ import type { FaithPromiseLedger } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { Search, Filter, Download, Plus, CheckCircle, AlertCircle, Clock, XCircle, Printer } from 'lucide-react';
+import { toCentavos, fromCentavos, formatPHP } from '@/lib/treasuryCalculations';
 
 interface Props {
     selectedYear: number;
@@ -67,35 +68,37 @@ const FaithPromiseLedgerTab: React.FC<Props> = ({ selectedYear, setSelectedYear,
     }, [ledgers, searchTerm, statusFilter]);
 
     const stats = useMemo(() => {
-        let totalPledged = 0;
-        let totalReceived = 0;
-        let totalRemaining = 0;
+        let pledgedCentavos = 0;
+        let receivedCentavos = 0;
+        let remainingCentavos = 0;
         let fulfilledCount = 0;
         let behindCount = 0;
 
         ledgers.forEach(l => {
-            totalPledged += l.committed_amount;
-            totalReceived += l.total_paid;
-            totalRemaining += l.remaining_balance > 0 ? l.remaining_balance : 0;
+            pledgedCentavos += toCentavos(l.committed_amount);
+            receivedCentavos += toCentavos(l.total_paid);
+            remainingCentavos += l.remaining_balance > 0 ? toCentavos(l.remaining_balance) : 0;
             if (l.status === 'FULFILLED') fulfilledCount++;
-            if (l.status === 'BEHIND') behindCount++;
+            if (l.status === 'BEHIND' || l.status === 'INCOMPLETE') behindCount++;
         });
 
-        const pct = totalPledged > 0 ? (totalReceived / totalPledged) * 100 : 0;
+        const totalPledged = fromCentavos(pledgedCentavos);
+        const totalReceived = fromCentavos(receivedCentavos);
+        const totalRemaining = fromCentavos(remainingCentavos);
+        const pct = pledgedCentavos > 0 ? (receivedCentavos / pledgedCentavos) * 100 : 0;
 
         return { totalPledged, totalReceived, totalRemaining, pct, pledgedCount: ledgers.length, fulfilledCount, behindCount };
     }, [ledgers]);
 
-    const formatCurrency = (amount: number) =>
-        new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(amount);
+    const formatCurrency = (amount: number) => formatPHP(amount);
 
     const getStatusBadgeOptions = (status: string) => {
         switch (status) {
-            case 'FULFILLED': return { color: 'bg-green-100 text-green-800 border-green-200', icon: <CheckCircle size={14} /> };
-            case 'ON TRACK': return { color: 'bg-teal-100 text-teal-800 border-teal-200', icon: <Clock size={14} /> };
-            case 'BEHIND': return { color: 'bg-amber-100 text-amber-800 border-amber-200', icon: <AlertCircle size={14} /> };
-            case 'INCOMPLETE': return { color: 'bg-red-100 text-red-800 border-red-200', icon: <XCircle size={14} /> };
-            default: return { color: 'bg-gray-100 text-gray-800 border-gray-200', icon: null };
+            case 'FULFILLED': return { label: 'Fully Received', color: 'bg-green-100 text-green-800 border-green-200', icon: <CheckCircle size={14} /> };
+            case 'ON TRACK': return { label: 'Partially Received', color: 'bg-teal-100 text-teal-800 border-teal-200', icon: <Clock size={14} /> };
+            case 'BEHIND': return { label: 'Partially Received', color: 'bg-amber-100 text-amber-800 border-amber-200', icon: <AlertCircle size={14} /> };
+            case 'INCOMPLETE': return { label: 'Not Yet Received', color: 'bg-gray-100 text-gray-700 border-gray-200', icon: <XCircle size={14} /> };
+            default: return { label: status, color: 'bg-gray-100 text-gray-800 border-gray-200', icon: null };
         }
     };
 
