@@ -81,8 +81,24 @@ const SpiritualForm: React.FC<SpiritualFormProps> = ({ data, onChange }) => {
                 </div>
 
                 {/* Status Badges Preview */}
-                <div className="md:col-span-2 glass-panel p-4 bg-white/5 rounded-none border border-white/10 mt-4">
-                    <h4 className="text-sm font-bold text-[var(--color-text-muted)] uppercase mb-3">Membership Status</h4>
+                <div className="md:col-span-2 rounded-md border border-[var(--color-border)] bg-gray-50 p-4 mt-4 space-y-4">
+                    <div>
+                        <label htmlFor="membership-status" className="mb-1 block text-sm font-semibold text-[var(--color-text-main)]">Member status</label>
+                        <select
+                            id="membership-status"
+                            value={data.membership_status || 'active'}
+                            onChange={(e) => update('membership_status', e.target.value)}
+                            className="h-10 w-full max-w-sm rounded-md border border-[var(--color-border)] bg-white px-3 text-sm"
+                        >
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="under_discipline">Under discipline</option>
+                        </select>
+                        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Changing status preserves the member’s historical financial records.</p>
+                    </div>
+
+                    <div>
+                    <h4 className="mb-3 text-sm font-bold uppercase text-[var(--color-text-muted)]">Membership classification</h4>
                     <div className="flex flex-wrap gap-4">
                         <label className="flex items-center gap-2">
                             <input
@@ -118,6 +134,7 @@ const SpiritualForm: React.FC<SpiritualFormProps> = ({ data, onChange }) => {
                             <span>Pastor's Wife (ID #2)</span>
                         </label>
                     </div>
+                </div>
                 </div>
             </div>
         </div>
