@@ -117,6 +117,7 @@ const FinancialReportPrint: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [generatingPdf, setGeneratingPdf] = useState(false);
     const [generatingPng, setGeneratingPng] = useState(false);
+    const [previewZoom, setPreviewZoom] = useState<number>(1);
     const reportRef = React.useRef<HTMLDivElement>(null);
 
     const yearOptions = useMemo(() => {
@@ -548,36 +549,36 @@ const FinancialReportPrint: React.FC = () => {
         const showLoveGift = includeLoveGifts;
         const showPledge = includePledges;
         return (
-            <div key={month.monthIndex} className="mb-3 border border-gray-200 rounded-sm overflow-hidden">
-                <div className="bg-slate-100 text-slate-800 text-[10px] font-bold tracking-widest px-2 py-1">
+            <div key={month.monthIndex} className="border border-slate-300 rounded-sm overflow-hidden">
+                <div className="bg-slate-100 text-slate-900 text-[9px] font-bold tracking-widest px-1.5 py-0.5 border-b border-slate-200">
                     {month.monthLabel}
                 </div>
-                <table className="w-full text-[11px] table-fixed border-collapse">
+                <table className="w-full text-[9px] table-fixed border-collapse">
                     <thead>
-                        <tr className="bg-slate-800 text-[var(--color-text-main)] uppercase text-[10px]">
-                            <th className="text-left px-2 py-1 w-10">Day</th>
-                            <th className="text-right px-2 py-1">Tithe</th>
-                            <th className="text-right px-2 py-1">FP</th>
-                            {showLoveGift && <th className="text-right px-2 py-1">Love Gift</th>}
-                            {showPledge && <th className="text-right px-2 py-1">Pledge</th>}
+                        <tr className="bg-slate-900 text-white uppercase text-[8px]">
+                            <th className="text-left px-1.5 py-0.5 w-7">Day</th>
+                            <th className="text-right px-1.5 py-0.5">Tithe</th>
+                            <th className="text-right px-1.5 py-0.5">FP</th>
+                            {showLoveGift && <th className="text-right px-1.5 py-0.5">Love</th>}
+                            {showPledge && <th className="text-right px-1.5 py-0.5">Pledge</th>}
                         </tr>
                     </thead>
                     <tbody>
                         {month.rows.map((row) => (
                             <tr key={row.date} className="border-b border-gray-100 last:border-b-0">
-                                <td className="px-2 py-1 text-slate-700 font-semibold">{row.day}</td>
-                                <td className="px-2 py-1 text-right">{formatAmount(row.tithe)}</td>
-                                <td className="px-2 py-1 text-right text-[var(--color-primary)]">{formatAmount(row.fpGiven)}</td>
-                                {showLoveGift && <td className="px-2 py-1 text-right">{formatAmount(row.loveGift)}</td>}
-                                {showPledge && <td className="px-2 py-1 text-right">{formatAmount(row.pledge)}</td>}
+                                <td className="px-1.5 py-0.5 text-slate-700 font-semibold">{row.day}</td>
+                                <td className="px-1.5 py-0.5 text-right">{formatAmount(row.tithe)}</td>
+                                <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(row.fpGiven)}</td>
+                                {showLoveGift && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.loveGift)}</td>}
+                                {showPledge && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.pledge)}</td>}
                             </tr>
                         ))}
-                        <tr className="bg-slate-50 border-t border-slate-200 font-bold text-slate-800">
-                            <td className="px-2 py-1">TOTAL</td>
-                            <td className="px-2 py-1 text-right">{formatAmount(month.totals.tithe)}</td>
-                            <td className="px-2 py-1 text-right text-[var(--color-primary)]">{formatAmount(month.totals.fpGiven)}</td>
-                            {showLoveGift && <td className="px-2 py-1 text-right">{formatAmount(month.totals.loveGift)}</td>}
-                            {showPledge && <td className="px-2 py-1 text-right">{formatAmount(month.totals.pledge)}</td>}
+                        <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900">
+                            <td className="px-1.5 py-0.5">TOT</td>
+                            <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.tithe)}</td>
+                            <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(month.totals.fpGiven)}</td>
+                            {showLoveGift && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.loveGift)}</td>}
+                            {showPledge && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.pledge)}</td>}
                         </tr>
                     </tbody>
                 </table>
@@ -681,8 +682,26 @@ const FinancialReportPrint: React.FC = () => {
                 </div>
             </div>
 
+            <div className="bg-gray-200 border-b border-gray-300 px-6 py-2 flex items-center justify-end gap-2 print:hidden">
+                <span className="text-xs font-medium text-gray-600">Preview Zoom:</span>
+                {[0.75, 1, 1.25].map((z) => (
+                    <button
+                        key={z}
+                        type="button"
+                        onClick={() => setPreviewZoom(z)}
+                        className={`px-2 py-0.5 text-xs rounded ${previewZoom === z ? "bg-slate-900 text-white" : "bg-white text-gray-700 border border-gray-300"}`}
+                    >
+                        {Math.round(z * 100)}%
+                    </button>
+                ))}
+            </div>
+
             <div className="flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto">
-                <div ref={reportRef} className="w-[210mm] bg-white text-black shadow-2xl">
+                <div
+                    ref={reportRef}
+                    className="w-[210mm] bg-white text-black shadow-2xl transition-transform"
+                    style={{ transform: `scale(${previewZoom})`, transformOrigin: "top center" }}
+                >
                     {loading ? (
                         <div className="text-center py-20 text-gray-400">Generating Report...</div>
                     ) : reportData.length === 0 ? (
