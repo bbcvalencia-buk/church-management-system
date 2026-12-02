@@ -3,14 +3,17 @@ import * as memberService from "@/services/memberService";
 import * as systemService from "@/services/systemService";
 import * as financeService from "@/services/financeService";
 import type { FinancialRecord, Member, SystemSettings } from "@/types";
-import { Printer, ArrowLeft, Download, Loader2 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
+import { Printer, ArrowLeft, Download, Loader2, FileDown, RefreshCw } from "lucide-react";
 // @ts-ignore
 import { jsPDF } from "jspdf";
 import * as htmlToImage from "html-to-image";
 import {
     buildAllMembersStatementFilename,
-    buildIndividualStatementFilename
+    buildIndividualStatementFilename,
+    buildIndividualCsvFilename
 } from "@/lib/exportFilename";
+import { fromCentavos, toCentavos } from "@/lib/treasuryCalculations";
 
 interface RecordWithMember extends FinancialRecord {
     members: Member | null;
@@ -26,6 +29,7 @@ type ChurchStatementSettings = Pick<SystemSettings, "church_name" | "church_addr
 interface FaithPromiseCommitmentRow {
     member_id: string;
     promised_amount: number;
+    weeks_committed?: number | null;
 }
 
 interface SundayRow {
@@ -45,7 +49,6 @@ interface MonthStatement {
         tithe: number;
         loveGift: number;
         pledge: number;
-        other: number;
         fpGiven: number;
     };
 }
@@ -55,11 +58,10 @@ interface MemberStatement {
     annualFpGoal: number;
     fpPerSunday52: number;
     fpGiven: number;
-    fpBalance: number;
+    fpBalance: number | null;
     yearTithe: number;
     yearLoveGift: number;
     yearPledge: number;
-    yearOther: number;
 }
 
 const monthNames = [
@@ -105,16 +107,17 @@ const formatAmount = (value: number, showDashForZero = true) => {
 };
 
 const FinancialReportPrint: React.FC = () => {
+    const { user } = useAuth();
     const [year, setYear] = useState(2026);
     const [selectedMemberId, setSelectedMemberId] = useState<string>("all");
+    const [memberSearch, setMemberSearch] = useState("");
     const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
-    const [includeLoveGifts, setIncludeLoveGifts] = useState(true);
-    const [includePledges, setIncludePledges] = useState(true);
-    const [showOnlyGiftAndPledgeContributors, setShowOnlyGiftAndPledgeContributors] = useState(true);
 
     const [members, setMembers] = useState<Member[]>([]);
     const [reportData, setReportData] = useState<ReportData[]>([]);
     const [annualCommitmentByMember, setAnnualCommitmentByMember] = useState<Record<string, number>>({});
+    const [commitmentWeeksByMember, setCommitmentWeeksByMember] = useState<Record<string, number>>({});
+    const [creditedPaymentsByMember, setCreditedPaymentsByMember] = useState<Record<string, number>>({});
     const [churchSettings, setChurchSettings] = useState<ChurchStatementSettings>({
         church_name: "Bible Baptist Church",
         church_address: ""
@@ -124,6 +127,11 @@ const FinancialReportPrint: React.FC = () => {
     const [generatingPng, setGeneratingPng] = useState(false);
     const [previewZoom, setPreviewZoom] = useState<number>(1);
     const reportRef = React.useRef<HTMLDivElement>(null);
+    const visibleMembers = useMemo(() => {
+        const needle = memberSearch.trim().toLocaleLowerCase();
+        if (!needle) return members;
+        return members.filter((member) => `${member.member_number || ""} ${member.first_name} ${member.surname} ${member.id}`.toLocaleLowerCase().includes(needle));
+    }, [members, memberSearch]);
 
     const yearOptions = useMemo(() => {
         const currentYear = new Date().getFullYear();
@@ -137,13 +145,7 @@ const FinancialReportPrint: React.FC = () => {
 
     useEffect(() => {
         generateReport();
-    }, [year, selectedMemberId, memberStatusFilter, showOnlyGiftAndPledgeContributors, includeLoveGifts, includePledges, members]);
-
-    const isIncludedOtherType = (type: FinancialRecord["transaction_type"]) => {
-        if (type === "love_gift") return includeLoveGifts;
-        if (type === "pledge") return includePledges;
-        return false;
-    };
+    }, [year, selectedMemberId, memberStatusFilter, members]);
 
     const fetchMembers = async () => {
         try {
@@ -205,31 +207,47 @@ const FinancialReportPrint: React.FC = () => {
                     : member.membership_status !== 'active');
             }
 
-            if (showOnlyGiftAndPledgeContributors && selectedMemberId === "all" && (includeLoveGifts || includePledges)) {
-                sortedData = sortedData.filter((entry) =>
-                    entry.records.some((r) => isIncludedOtherType(r.transaction_type))
-                );
-            }
-
-            setReportData(sortedData);
-
             const memberIds = sortedData.map((entry) => entry.member.id);
             if (memberIds.length === 0) {
+                setReportData([]);
                 setAnnualCommitmentByMember({});
+                setCommitmentWeeksByMember({});
+                setCreditedPaymentsByMember({});
                 return;
             }
 
-            const commitmentRows = await financeService.getFaithPromiseCommitmentsByYear(year, memberIds);
+            const [commitmentRows, creditedPayments] = await Promise.all([
+                financeService.getFaithPromiseCommitmentsByYear(year, memberIds),
+                financeService.getFaithPromisePaymentsByCommitmentYear(year, memberIds)
+            ]);
 
             const commitmentMap: Record<string, number> = {};
+            const weeksMap: Record<string, number> = {};
             ((commitmentRows || []) as FaithPromiseCommitmentRow[]).forEach((row) => {
                 commitmentMap[row.member_id] = Number(row.promised_amount) || 0;
+                weeksMap[row.member_id] = Number(row.weeks_committed) || 0;
             });
+            const creditedMap: Record<string, number> = {};
+            (creditedPayments || []).forEach((payment: FinancialRecord) => {
+                creditedMap[payment.member_id] = (creditedMap[payment.member_id] || 0) + toCentavos(payment.amount);
+            });
+            sortedData.forEach(({ member, records: memberRecords }) => {
+                memberRecords.forEach((record) => {
+                    if (record.transaction_type === "faith_promise" && record.faith_promise_year == null) {
+                        creditedMap[member.id] = (creditedMap[member.id] || 0) + toCentavos(record.amount);
+                    }
+                });
+            });
+            setReportData(sortedData);
             setAnnualCommitmentByMember(commitmentMap);
+            setCommitmentWeeksByMember(weeksMap);
+            setCreditedPaymentsByMember(creditedMap);
         } catch (err) {
             console.error("Error generating report:", err);
             setReportData([]);
             setAnnualCommitmentByMember({});
+            setCommitmentWeeksByMember({});
+            setCreditedPaymentsByMember({});
         } finally {
             setLoading(false);
         }
@@ -248,27 +266,30 @@ const FinancialReportPrint: React.FC = () => {
                     byDate.set(key, { tithe: 0, fpGiven: 0, loveGift: 0, pledge: 0 });
                 }
                 const dayEntry = byDate.get(key)!;
-                const amount = Number(record.amount) || 0;
+                const amount = toCentavos(record.amount);
 
                 if (record.transaction_type === "tithe") dayEntry.tithe += amount;
                 if (record.transaction_type === "faith_promise") dayEntry.fpGiven += amount;
-                if (record.transaction_type === "love_gift" && includeLoveGifts) dayEntry.loveGift += amount;
-                if (record.transaction_type === "pledge" && includePledges) dayEntry.pledge += amount;
+                if (record.transaction_type === "love_gift") dayEntry.loveGift += amount;
+                if (record.transaction_type === "pledge") dayEntry.pledge += amount;
             });
 
             const annualFpGoal = Number(annualCommitmentByMember[entry.member.id]) || 0;
             const months: MonthStatement[] = sundayMonths.map((dates, monthIndex) => {
-                const rows: SundayRow[] = dates.map((date) => {
-                    const key = toIsoDate(date);
+                const keys = new Set(dates.map(toIsoDate));
+                entry.records.forEach((record) => {
+                    if (Number(record.transaction_date.slice(0, 4)) === year && Number(record.transaction_date.slice(5, 7)) - 1 === monthIndex) keys.add(record.transaction_date);
+                });
+                const rows: SundayRow[] = [...keys].sort().map((key) => {
                     const dayEntry = byDate.get(key) || { tithe: 0, fpGiven: 0, loveGift: 0, pledge: 0 };
 
                     return {
                         date: key,
-                        day: date.getDate(),
-                        tithe: dayEntry.tithe,
-                        fpGiven: dayEntry.fpGiven,
-                        loveGift: dayEntry.loveGift,
-                        pledge: dayEntry.pledge
+                        day: Number(key.slice(8, 10)),
+                        tithe: fromCentavos(dayEntry.tithe),
+                        fpGiven: fromCentavos(dayEntry.fpGiven),
+                        loveGift: fromCentavos(dayEntry.loveGift),
+                        pledge: fromCentavos(dayEntry.pledge)
                     };
                 });
 
@@ -277,11 +298,10 @@ const FinancialReportPrint: React.FC = () => {
                         acc.tithe += row.tithe;
                         acc.loveGift += row.loveGift;
                         acc.pledge += row.pledge;
-                        acc.other += row.loveGift + row.pledge;
                         acc.fpGiven += row.fpGiven;
                         return acc;
                     },
-                    { tithe: 0, loveGift: 0, pledge: 0, other: 0, fpGiven: 0 }
+                    { tithe: 0, loveGift: 0, pledge: 0, fpGiven: 0 }
                 );
 
                 return {
@@ -292,13 +312,23 @@ const FinancialReportPrint: React.FC = () => {
                 };
             });
 
-            const yearTithe = months.reduce((sum, month) => sum + month.totals.tithe, 0);
-            const yearLoveGift = months.reduce((sum, month) => sum + month.totals.loveGift, 0);
-            const yearPledge = months.reduce((sum, month) => sum + month.totals.pledge, 0);
-            const yearOther = yearLoveGift + yearPledge;
-            const fpGiven = months.reduce((sum, month) => sum + month.totals.fpGiven, 0);
-            const fpBalance = Math.max(annualFpGoal - fpGiven, 0);
-            const fpPerSunday52 = annualFpGoal > 0 ? annualFpGoal / 52 : 0;
+            const annualTotals = entry.records.reduce((totals, record) => {
+                const amount = toCentavos(record.amount);
+                if (record.transaction_type === "tithe") totals.tithe += amount;
+                if (record.transaction_type === "faith_promise") totals.fpGiven += amount;
+                if (record.transaction_type === "love_gift") totals.loveGift += amount;
+                if (record.transaction_type === "pledge") totals.pledge += amount;
+                return totals;
+            }, { tithe: 0, fpGiven: 0, loveGift: 0, pledge: 0 });
+            const yearTithe = fromCentavos(annualTotals.tithe);
+            const yearLoveGift = fromCentavos(annualTotals.loveGift);
+            const yearPledge = fromCentavos(annualTotals.pledge);
+            const fpGiven = fromCentavos(annualTotals.fpGiven);
+            const fpBalance = annualCommitmentByMember[entry.member.id] === undefined
+                ? null
+                : fromCentavos(toCentavos(annualFpGoal) - (creditedPaymentsByMember[entry.member.id] || 0));
+            const weeks = commitmentWeeksByMember[entry.member.id] || 52;
+            const fpPerSunday52 = annualFpGoal > 0 ? annualFpGoal / weeks : 0;
 
             result[entry.member.id] = {
                 months,
@@ -309,12 +339,11 @@ const FinancialReportPrint: React.FC = () => {
                 yearTithe,
                 yearLoveGift,
                 yearPledge,
-                yearOther
             };
         });
 
         return result;
-    }, [reportData, annualCommitmentByMember, year, includeLoveGifts, includePledges]);
+    }, [reportData, annualCommitmentByMember, commitmentWeeksByMember, creditedPaymentsByMember, year]);
 
     const drawMonthBlockPdf = (
         pdf: jsPDF,
@@ -329,42 +358,45 @@ const FinancialReportPrint: React.FC = () => {
         const valueColumns = [
             { key: "tithe" as const, label: "TITHE" },
             { key: "fpGiven" as const, label: "FP" },
-            ...(includeLoveGifts ? [{ key: "loveGift" as const, label: "L.GIFT" }] : []),
-            ...(includePledges ? [{ key: "pledge" as const, label: "PLEDGE" }] : [])
+            { key: "loveGift" as const, label: "LOVE" },
+            { key: "pledge" as const, label: "PLEDGE" }
         ];
         const valueCol = (width - dayCol) / valueColumns.length;
-        const rowH = 3.7;
+        const rowH = 2.1;
 
-        if (y > pageHeight - 45) return y;
+        if (y > pageHeight - 45) {
+            pdf.addPage();
+            y = 12;
+        }
 
         pdf.setFillColor(241, 245, 249);
-        pdf.rect(x, y, width, 4.6, "F");
+        pdf.rect(x, y, width, 3.6, "F");
         pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(7.5);
+        pdf.setFontSize(6.2);
         pdf.setTextColor(30, 41, 59);
-        pdf.text(month.monthLabel, x + 1.5, y + 3.1);
-        y += 5;
+        pdf.text(month.monthLabel, x + 1.5, y + 2.5);
+        y += 3.8;
 
         pdf.setFillColor(30, 41, 59);
-        pdf.rect(x, y, width, 4.2, "F");
-        pdf.setFontSize(6.8);
+        pdf.rect(x, y, width, 3.2, "F");
+        pdf.setFontSize(5.2);
         pdf.setTextColor(255, 255, 255);
-        pdf.text("DAY", x + 1.3, y + 2.9);
+        pdf.text("DAY", x + 1.3, y + 2.2);
         valueColumns.forEach((col, idx) => {
-            pdf.text(col.label, x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 2.9, { align: "right" });
+            pdf.text(col.label, x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 2.2, { align: "right" });
         });
-        y += 4.6;
+        y += 3.4;
 
         pdf.setFont("helvetica", "normal");
         pdf.setTextColor(15, 23, 42);
-        pdf.setFontSize(6.8);
+        pdf.setFontSize(5.2);
 
         month.rows.forEach((row) => {
             pdf.setDrawColor(226, 232, 240);
             pdf.setLineWidth(0.2);
-            pdf.line(x, y + rowH - 0.8, x + width, y + rowH - 0.8);
+            pdf.line(x, y + rowH - 0.2, x + width, y + rowH - 0.2);
 
-            pdf.text(String(row.day), x + 1.5, y + 2.6);
+            pdf.text(String(row.day), x + 1.5, y + 1.55);
             valueColumns.forEach((col, idx) => {
                 const amount = col.key === "tithe"
                     ? row.tithe
@@ -373,17 +405,17 @@ const FinancialReportPrint: React.FC = () => {
                         : col.key === "loveGift"
                             ? row.loveGift
                             : row.pledge;
-                pdf.text(formatAmount(amount), x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 2.6, { align: "right" });
+                pdf.text(formatAmount(amount), x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 1.55, { align: "right" });
             });
 
             y += rowH;
         });
 
         pdf.setFillColor(248, 250, 252);
-        pdf.rect(x, y, width, 4.2, "F");
+        pdf.rect(x, y, width, 3.1, "F");
         pdf.setFont("helvetica", "bold");
         pdf.setTextColor(30, 41, 59);
-        pdf.text("TOTAL", x + 1.5, y + 2.9);
+        pdf.text("TOTAL", x + 1.5, y + 2.2);
         valueColumns.forEach((col, idx) => {
             const amount = col.key === "tithe"
                 ? month.totals.tithe
@@ -392,10 +424,10 @@ const FinancialReportPrint: React.FC = () => {
                     : col.key === "loveGift"
                         ? month.totals.loveGift
                         : month.totals.pledge;
-            pdf.text(formatAmount(amount), x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 2.9, { align: "right" });
+            pdf.text(formatAmount(amount), x + dayCol + (valueCol * (idx + 1)) - 1.2, y + 2.2, { align: "right" });
         });
 
-        return y + 6;
+        return y + 4;
     };
 
     const handleDownloadPng = async () => {
@@ -423,12 +455,67 @@ const FinancialReportPrint: React.FC = () => {
         }
     };
 
+    const handleDownloadCsv = () => {
+        if (reportData.length !== 1) return;
+        const entry = reportData[0];
+        const escapeCsv = (value: unknown) => {
+            let text = String(value ?? "");
+            if (/^[=+@\-]/.test(text)) text = `'${text}`;
+            return `"${text.replace(/"/g, '""')}"`;
+        };
+        const rows = [
+            ["Member", `${entry.member.first_name} ${entry.member.surname}`],
+            ["Member ID", entry.member.member_number || entry.member.id],
+            ["Fiscal year", year],
+            [],
+            ["Transaction reference", "Transaction date", "Category", "Amount (PHP)", "Description", "Status"],
+            ...[...entry.records].sort((a, b) => a.transaction_date.localeCompare(b.transaction_date) || a.id.localeCompare(b.id)).map((record) => [
+                record.id,
+                record.transaction_date,
+                record.transaction_type,
+                Number(record.amount).toFixed(2),
+                record.pledge_purpose || record.description || record.notes || "",
+                "Posted"
+            ])
+        ];
+        const csv = `\uFEFF${rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n")}`;
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = buildIndividualCsvFilename(`${entry.member.first_name} ${entry.member.surname}`, year);
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
     const handleDownloadPdf = async () => {
         setGeneratingPdf(true);
         try {
             if (reportData.length === 0) return;
 
             const pdf = new jsPDF("p", "mm", "a4");
+            let logoDataUrl: string | null = null;
+            try {
+                const response = await fetch("/logo.svg");
+                if (response.ok) {
+                    const svgBlob = new Blob([await response.text()], { type: "image/svg+xml" });
+                    const objectUrl = URL.createObjectURL(svgBlob);
+                    logoDataUrl = await new Promise<string>((resolve, reject) => {
+                        const image = new Image();
+                        image.onload = () => {
+                            const canvas = document.createElement("canvas");
+                            canvas.width = 240;
+                            canvas.height = 240;
+                            canvas.getContext("2d")?.drawImage(image, 0, 0, 240, 240);
+                            URL.revokeObjectURL(objectUrl);
+                            resolve(canvas.toDataURL("image/png"));
+                        };
+                        image.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error("Logo could not be rendered")); };
+                        image.src = objectUrl;
+                    });
+                }
+            } catch (logoError) {
+                console.warn("Could not embed church logo in statement PDF:", logoError);
+            }
             const pageWidth = pdf.internal.pageSize.getWidth();
             const pageHeight = pdf.internal.pageSize.getHeight();
             const margin = 12;
@@ -440,6 +527,8 @@ const FinancialReportPrint: React.FC = () => {
                 if (index > 0) pdf.addPage();
 
                 let y = margin;
+
+                if (logoDataUrl) pdf.addImage(logoDataUrl, "PNG", margin, y - 1, 11, 11);
 
                 pdf.setFont("helvetica", "bold");
                 pdf.setFontSize(14);
@@ -477,28 +566,28 @@ const FinancialReportPrint: React.FC = () => {
                 pdf.setTextColor(15, 23, 42);
                 pdf.setFontSize(7);
                 pdf.text("MEMBER NAME", margin, y);
-                pdf.text("FP / SUNDAY (ANNUAL / 52)", pageWidth - margin, y, { align: "right" });
+                pdf.text("FAITH PROMISE / WEEK", pageWidth - margin, y, { align: "right" });
                 y += 4;
 
                 pdf.setFontSize(11);
                 pdf.text(`${entry.member.first_name} ${entry.member.surname}`, margin, y);
+                pdf.setFont("helvetica", "normal");
+                pdf.setFontSize(6.5);
+                pdf.setTextColor(100, 116, 139);
+                pdf.text(`Member ID: ${entry.member.member_number || entry.member.id}`, margin, y + 3.5);
                 pdf.setTextColor(37, 99, 235);
-                pdf.text(`P${formatAmount(statement.fpPerSunday52, false)}`, pageWidth - margin, y, { align: "right" });
-                y += 6;
+                pdf.text(statement.annualFpGoal > 0 ? `P${formatAmount(statement.fpPerSunday52, false)}` : "No active commitment", pageWidth - margin, y, { align: "right" });
+                y += 8;
 
-                const columnGap = 4;
-                const columnWidth = (contentWidth - columnGap) / 2;
-                let yLeft = y;
-                let yRight = y;
-
-                statement.months.slice(0, 6).forEach((month) => {
-                    yLeft = drawMonthBlockPdf(pdf, month, margin, yLeft, columnWidth, pageHeight);
-                });
-                statement.months.slice(6, 12).forEach((month) => {
-                    yRight = drawMonthBlockPdf(pdf, month, margin + columnWidth + columnGap, yRight, columnWidth, pageHeight);
+                const columnGap = 3;
+                const columnWidth = (contentWidth - columnGap * 2) / 3;
+                const monthColumnY = [y, y, y];
+                statement.months.forEach((month, monthIndex) => {
+                    const column = Math.floor(monthIndex / 4);
+                    monthColumnY[column] = drawMonthBlockPdf(pdf, month, margin + column * (columnWidth + columnGap), monthColumnY[column], columnWidth, pageHeight);
                 });
 
-                let ySummary = Math.max(yLeft, yRight) + 2;
+                let ySummary = Math.max(...monthColumnY) + 2;
 
                 pdf.setDrawColor(148, 163, 184);
                 pdf.setLineWidth(0.35);
@@ -510,6 +599,7 @@ const FinancialReportPrint: React.FC = () => {
                 pdf.setTextColor(15, 23, 42);
                 pdf.text("FINANCIAL SUMMARY", margin, ySummary);
 
+                const summaryStartY = ySummary;
                 ySummary += 4.2;
                 pdf.setFont("helvetica", "normal");
                 pdf.setFontSize(7.4);
@@ -517,18 +607,12 @@ const FinancialReportPrint: React.FC = () => {
                 ySummary += 3.7;
                 pdf.text(`Total Faith Promise Given: P${formatAmount(statement.fpGiven, false)}`, margin, ySummary);
                 ySummary += 3.7;
-                if (includeLoveGifts) {
-                    pdf.text(`Total Love Gifts: P${formatAmount(statement.yearLoveGift, false)}`, margin, ySummary);
-                    ySummary += 3.7;
-                }
-                if (includePledges) {
-                    pdf.text(`Total Pledges: P${formatAmount(statement.yearPledge, false)}`, margin, ySummary);
-                    ySummary += 3.7;
-                }
-                pdf.text(`Total Others: P${formatAmount(statement.yearOther, false)}`, margin, ySummary);
+                pdf.text(`Total Love Gifts: P${formatAmount(statement.yearLoveGift, false)}`, margin, ySummary);
+                ySummary += 3.7;
+                pdf.text(`Total Pledges: P${formatAmount(statement.yearPledge, false)}`, margin, ySummary);
 
                 const boxX = pageWidth - margin - 62;
-                const boxY = ySummary - 11;
+                const boxY = summaryStartY + 2;
                 pdf.setFont("helvetica", "bold");
                 pdf.setFontSize(7);
                 pdf.setTextColor(100, 116, 139);
@@ -538,10 +622,12 @@ const FinancialReportPrint: React.FC = () => {
                 pdf.setDrawColor(254, 226, 226);
                 pdf.roundedRect(boxX, boxY + 1.5, 62, 9.5, 2, 2, "FD");
                 pdf.setFontSize(11);
-                pdf.setTextColor(220, 38, 38);
-                pdf.text(`P${formatAmount(statement.fpBalance, false)}`, boxX + 31, boxY + 7.8, { align: "center" });
+                pdf.setTextColor(statement.fpBalance != null && statement.fpBalance < 0 ? 21 : 220, statement.fpBalance != null && statement.fpBalance < 0 ? 128 : 38, statement.fpBalance != null && statement.fpBalance < 0 ? 61 : 38);
+                pdf.text(statement.fpBalance == null ? "No Active Commitment" : `P${formatAmount(statement.fpBalance, false)}`, boxX + 31, boxY + 7.8, { align: "center" });
 
-                const noteText = `Note: These records are for ${year} only and do not include last year. If you see an error, please contact the admin.`;
+                const generatedDate = new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date());
+                const preparedBy = user?.email || "Treasury";
+                const noteText = `Ref: BBC-IFS-${year}-${entry.member.member_number || entry.member.id.slice(0, 8)}  |  Generated ${generatedDate}  |  Prepared by ${preparedBy}`;
                 pdf.setFont("helvetica", "normal");
                 pdf.setFontSize(6.5);
                 pdf.setTextColor(100, 116, 139);
@@ -560,8 +646,6 @@ const FinancialReportPrint: React.FC = () => {
     };
 
     const renderMonthTable = (month: MonthStatement) => {
-        const showLoveGift = includeLoveGifts;
-        const showPledge = includePledges;
         return (
             <div key={month.monthIndex} className="border border-slate-300 rounded-sm overflow-hidden">
                 <div className="bg-slate-100 text-slate-900 text-[9px] font-bold tracking-widest px-1.5 py-0.5 border-b border-slate-200">
@@ -573,8 +657,8 @@ const FinancialReportPrint: React.FC = () => {
                             <th className="text-left px-1.5 py-0.5 w-7">Day</th>
                             <th className="text-right px-1.5 py-0.5">Tithe</th>
                             <th className="text-right px-1.5 py-0.5">FP</th>
-                            {showLoveGift && <th className="text-right px-1.5 py-0.5">Love</th>}
-                            {showPledge && <th className="text-right px-1.5 py-0.5">Pledge</th>}
+                            <th className="text-right px-1.5 py-0.5">Love</th>
+                            <th className="text-right px-1.5 py-0.5">Pledge</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -583,16 +667,16 @@ const FinancialReportPrint: React.FC = () => {
                                 <td className="px-1.5 py-0.5 text-slate-700 font-semibold">{row.day}</td>
                                 <td className="px-1.5 py-0.5 text-right">{formatAmount(row.tithe)}</td>
                                 <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(row.fpGiven)}</td>
-                                {showLoveGift && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.loveGift)}</td>}
-                                {showPledge && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.pledge)}</td>}
+                                <td className="px-1.5 py-0.5 text-right">{formatAmount(row.loveGift)}</td>
+                                <td className="px-1.5 py-0.5 text-right">{formatAmount(row.pledge)}</td>
                             </tr>
                         ))}
                         <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900">
                             <td className="px-1.5 py-0.5">TOT</td>
                             <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.tithe)}</td>
                             <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(month.totals.fpGiven)}</td>
-                            {showLoveGift && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.loveGift)}</td>}
-                            {showPledge && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.pledge)}</td>}
+                            <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.loveGift)}</td>
+                            <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.pledge)}</td>
                         </tr>
                     </tbody>
                 </table>
@@ -602,7 +686,7 @@ const FinancialReportPrint: React.FC = () => {
 
     return (
         <div className="min-h-screen bg-[var(--color-bg)]">
-            <div className="space-y-4 border-b border-[var(--color-border)] bg-white px-4 py-4 sm:px-6">
+            <div className="space-y-4 border-b border-[var(--color-border)] bg-white px-4 py-4 sm:px-6 print:hidden">
                 <div className="flex items-center justify-between">
                     <div>
                         <h1 className="flex items-center gap-2 text-xl font-semibold text-[var(--color-text-main)]"><Printer size={18} className="text-blue-700" /> Financial Statements</h1>
@@ -633,6 +717,14 @@ const FinancialReportPrint: React.FC = () => {
 
                     <div className="space-y-2">
                         <label htmlFor="statement-member" className="text-xs font-semibold text-[var(--color-text-muted)]">Member</label>
+                        <input
+                            type="search"
+                            value={memberSearch}
+                            onChange={(event) => setMemberSearch(event.target.value)}
+                            placeholder="Search name, member number, or ID"
+                            aria-label="Search members by name, member number, or ID"
+                            className="form-control"
+                        />
                         <select
                             id="statement-member"
                             value={selectedMemberId}
@@ -640,8 +732,8 @@ const FinancialReportPrint: React.FC = () => {
                             className="form-control"
                         >
                             <option value="all">-- Print All Contributors --</option>
-                            {members.map((member) => (
-                                <option key={member.id} value={member.id}>{member.surname}, {member.first_name}</option>
+                            {visibleMembers.map((member) => (
+                                <option key={member.id} value={member.id}>{member.member_number ? `${member.member_number} · ` : ""}{member.surname}, {member.first_name}</option>
                             ))}
                         </select>
                     </div>
@@ -658,36 +750,18 @@ const FinancialReportPrint: React.FC = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border border-[var(--color-border)] bg-gray-50 px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                        <label className="flex items-center gap-2 cursor-pointer group">
-                            <input
-                                type="checkbox"
-                                checked={includeLoveGifts}
-                                onChange={(e) => setIncludeLoveGifts(e.target.checked)}
-                                className="w-4 h-4 rounded border-gray-300 text-[var(--color-primary)] focus:ring-[var(--color-primary)]"
-                            />
-                            <span className="text-sm font-semibold text-[var(--color-text-main)] group-hover:text-[var(--color-primary)] transition-colors">Show Love Gifts</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer group">
-                            <input
-                                type="checkbox"
-                                checked={includePledges}
-                                onChange={(e) => setIncludePledges(e.target.checked)}
-                                className="w-4 h-4 rounded border-gray-300 text-[var(--color-primary)] focus:ring-[var(--color-primary)]"
-                            />
-                            <span className="text-sm font-semibold text-[var(--color-text-main)] group-hover:text-[var(--color-primary)] transition-colors">Show Pledges</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer group">
-                            <input
-                                type="checkbox"
-                                checked={showOnlyGiftAndPledgeContributors}
-                                onChange={(e) => setShowOnlyGiftAndPledgeContributors(e.target.checked)}
-                                className="w-4 h-4 rounded border-gray-300 text-[var(--color-primary)] focus:ring-[var(--color-primary)]"
-                            />
-                            <span className="text-sm font-semibold text-[var(--color-text-main)] group-hover:text-[var(--color-primary)] transition-colors">Show Only Love Gift/Pledge Contributors</span>
-                        </label>
                     </div>
 
                     <div className="flex items-center gap-2">
+                        <button onClick={() => void generateReport()} disabled={loading} className="btn-secondary flex items-center gap-2" aria-label="Refresh statement data">
+                            <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> Refresh
+                        </button>
+                        <button onClick={() => window.print()} disabled={loading || reportData.length !== 1} className="btn-secondary flex items-center gap-2">
+                            <Printer size={16} /> Print
+                        </button>
+                        <button onClick={handleDownloadCsv} disabled={loading || reportData.length !== 1} className="btn-secondary flex items-center gap-2">
+                            <FileDown size={16} /> CSV
+                        </button>
                         <button
                             onClick={handleDownloadPng}
                             disabled={generatingPng || loading || reportData.length !== 1}
@@ -722,7 +796,7 @@ const FinancialReportPrint: React.FC = () => {
                 ))}
             </div>
 
-            <div className="flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto">
+            <div className="flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto print:block print:bg-white print:p-0">
                 <div
                     ref={reportRef}
                     className="w-[210mm] bg-white text-black shadow-2xl transition-transform"
@@ -743,7 +817,8 @@ const FinancialReportPrint: React.FC = () => {
                                     className="w-[210mm] h-[297mm] p-[8mm] flex flex-col justify-between overflow-hidden border-b border-dashed border-gray-200 last:border-0"
                                 >
                                     <div>
-                                        <div className="text-center border-b border-slate-400 pb-2">
+                                        <div className="relative text-center border-b border-slate-400 pb-2">
+                                            <img src="/logo.svg" alt="Church logo" className="absolute left-0 top-0 h-10 w-10 object-contain" />
                                             <h1 className="text-xl font-black uppercase tracking-wide text-slate-900">{churchSettings.church_name}</h1>
                                             {churchSettings.church_address && (
                                                 <p className="text-[10px] text-slate-600">{churchSettings.church_address}</p>
@@ -757,10 +832,11 @@ const FinancialReportPrint: React.FC = () => {
                                             <div>
                                                 <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Member Name</p>
                                                 <p className="text-lg font-black text-slate-900 leading-tight">{entry.member.first_name} {entry.member.surname}</p>
+                                                <p className="text-[9px] text-slate-600">Member ID: {entry.member.member_number || entry.member.id}</p>
                                             </div>
                                             <div className="text-right">
-                                                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">FP / Sunday (Annual / 52)</p>
-                                                <p className="text-lg font-black text-[var(--color-primary)] leading-tight">P{formatAmount(statement.fpPerSunday52, false)}</p>
+                                                <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Faith Promise / Week</p>
+                                                <p className="text-lg font-black text-[var(--color-primary)] leading-tight">{statement.annualFpGoal > 0 ? `P${formatAmount(statement.fpPerSunday52, false)}` : "No active commitment"}</p>
                                             </div>
                                         </div>
 
@@ -776,21 +852,20 @@ const FinancialReportPrint: React.FC = () => {
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
                                                     <p>Total Tithes: <span className="font-bold">P{formatAmount(statement.yearTithe, false)}</span></p>
                                                     <p>Faith Promise Given: <span className="font-bold text-[var(--color-primary)]">P{formatAmount(statement.fpGiven, false)}</span></p>
-                                                    {includeLoveGifts && <p>Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>}
-                                                    {includePledges && <p>Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>}
-                                                    <p>Total Others: <span className="font-bold">P{formatAmount(statement.yearOther, false)}</span></p>
+                                                    <p>Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>
+                                                    <p>Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>
                                                 </div>
                                             </div>
                                             <div className="text-right">
                                                 <p className="text-[9px] uppercase tracking-widest text-slate-500 font-bold">Faith Promise Balance</p>
-                                                <div className="mt-0.5 inline-block bg-red-50 border border-red-100 px-4 py-1">
-                                                    <p className="text-xl font-black text-red-600">P{formatAmount(statement.fpBalance, false)}</p>
+                                                <div className={`mt-0.5 inline-block border px-4 py-1 ${statement.fpBalance != null && statement.fpBalance < 0 ? "bg-emerald-50 border-emerald-100" : "bg-red-50 border-red-100"}`}>
+                                                    <p className={`text-xl font-black ${statement.fpBalance != null && statement.fpBalance < 0 ? "text-emerald-700" : "text-red-600"}`}>{statement.fpBalance == null ? "No Active Commitment" : `P${formatAmount(statement.fpBalance, false)}`}</p>
                                                 </div>
                                             </div>
                                         </div>
 
                                         <p className="mt-1.5 text-[9px] text-slate-500 text-center">
-                                            Note: These records are for {year} only and do not include last year. If you see an error, please contact the admin.
+                                            Ref: BBC-IFS-{year}-{entry.member.member_number || entry.member.id.slice(0, 8)} · Generated {new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date())} · Prepared by {user?.email || "Treasury"}
                                         </p>
                                     </div>
                                 </div>

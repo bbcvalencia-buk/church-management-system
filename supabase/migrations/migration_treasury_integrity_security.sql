@@ -223,6 +223,7 @@ DECLARE
     v_type TEXT;
     v_amount NUMERIC;
     v_purpose TEXT;
+    v_faith_promise_year INTEGER;
     v_inserted_count INT := 0;
 BEGIN
     -- Verify actor has church_administrator or treasurer role by user_id
@@ -284,19 +285,25 @@ BEGIN
         v_type := v_item->>'transaction_type';
         v_amount := (v_item->>'amount')::NUMERIC;
         v_purpose := NULLIF(TRIM(COALESCE(v_item->>'pledge_purpose', '')), '');
+        v_faith_promise_year := CASE
+            WHEN v_type = 'faith_promise' THEN COALESCE(NULLIF(v_item->>'faith_promise_year', '')::INTEGER, EXTRACT(YEAR FROM COALESCE(p_new_date, p_original_date))::INTEGER)
+            ELSE NULL
+        END;
 
         INSERT INTO public.financial_records (
             member_id,
             transaction_date,
             transaction_type,
             amount,
-            pledge_purpose
+            pledge_purpose,
+            faith_promise_year
         ) VALUES (
             p_member_id,
             COALESCE(p_new_date, p_original_date),
             v_type,
             v_amount,
-            CASE WHEN v_type = 'pledge' THEN COALESCE(v_purpose, 'Unspecified') ELSE NULL END
+            CASE WHEN v_type = 'pledge' THEN COALESCE(v_purpose, 'Unspecified') ELSE NULL END,
+            v_faith_promise_year
         );
 
         v_inserted_count := v_inserted_count + 1;

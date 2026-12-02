@@ -199,6 +199,7 @@ export const FaithPromiseImport: React.FC<FaithPromiseImportProps> = ({ isOpen, 
                 transaction_date: new Date(row.transaction_date).toISOString().split('T')[0],
                 transaction_type: row.transaction_type, // 'faith_promise', 'tithe', etc. Default 'faith_promise'
                 amount: parseFloat(row.amount),
+                ...(row.transaction_type === 'faith_promise' ? { faith_promise_year: Number(row.transaction_date.slice(0, 4)) } : {}),
                 pledge_purpose: row.notes || null, // repurposing pledge_purpose or using another standard field, but records don't have strictly 'notes'. Let's map to pledge_purpose.
                 source: 'faith_promise_import',
                 imported_from_v1: false

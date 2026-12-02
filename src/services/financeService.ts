@@ -57,24 +57,48 @@ export const getLatestFinancialTransactionDate = async (
  * Fetches all financial records for a given year.
  */
 export const getFinancialRecordsByYear = async (year: number, memberId?: string): Promise<any[]> => {
-    let query = supabase
-        .from("financial_records")
-        .select("*, members(*)")
-        .is("deleted_at", null)
-        .gte("transaction_date", `${year}-01-01`)
-        .lte("transaction_date", `${year}-12-31`)
-        .order("transaction_date");
-
-    if (memberId && memberId !== 'all') {
-        query = query.eq("member_id", memberId);
+    const rows: any[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+        let query = supabase
+            .from("financial_records")
+            .select("*, members(*)")
+            .is("deleted_at", null)
+            .gte("transaction_date", `${year}-01-01`)
+            .lte("transaction_date", `${year}-12-31`)
+            .order("transaction_date")
+            .order("id")
+            .range(from, from + pageSize - 1);
+        if (memberId && memberId !== 'all') query = query.eq("member_id", memberId);
+        const { data, error } = await query;
+        if (error) throw new Error(`Failed to fetch financial records: ${error.message}`);
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
     }
+    return rows;
+};
 
-    const { data, error } = await query;
-
-    if (error) {
-        throw new Error(`Failed to fetch financial records: ${error.message}`);
+/** Faith Promise payments explicitly credited to a commitment year, even when paid later. */
+export const getFaithPromisePaymentsByCommitmentYear = async (year: number, memberIds: string[]): Promise<any[]> => {
+    if (memberIds.length === 0) return [];
+    const rows: any[] = [];
+    const pageSize = 1000;
+    for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+            .from("financial_records")
+            .select("id, member_id, transaction_date, transaction_type, amount, faith_promise_year")
+            .is("deleted_at", null)
+            .eq("transaction_type", "faith_promise")
+            .eq("faith_promise_year", year)
+            .in("member_id", memberIds)
+            .order("transaction_date")
+            .order("id")
+            .range(from, from + pageSize - 1);
+        if (error) throw new Error(`Failed to fetch credited Faith Promise payments: ${error.message}`);
+        rows.push(...(data || []));
+        if (!data || data.length < pageSize) break;
     }
-    return data || [];
+    return rows;
 };
 
 /**
@@ -133,7 +157,7 @@ export const getFaithPromiseCommitmentsByYear = async (year: number, memberIds: 
     if (memberIds.length === 0) return [];
     const { data, error } = await supabase
         .from("faith_promise_commitments")
-        .select("member_id, promised_amount")
+        .select("member_id, promised_amount, weeks_committed")
         .eq("year", year)
         .in("member_id", memberIds);
 

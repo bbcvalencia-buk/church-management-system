@@ -187,7 +187,8 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                     member_id: r.member_id,
                     transaction_date: collectionDate,
                     transaction_type: "faith_promise",
-                    amount: fp
+                    amount: fp,
+                    faith_promise_year: Number(collectionDate.slice(0, 4))
                 });
             }
         }

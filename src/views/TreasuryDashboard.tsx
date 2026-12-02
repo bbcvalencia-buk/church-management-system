@@ -364,7 +364,7 @@ const TreasuryDashboard: React.FC = () => {
         const base = { member_id: editingRow.member_id, transaction_date: editingRow.date };
 
         if (tithe > 0) recordsToInsert.push({ ...base, transaction_type: 'tithe', amount: tithe });
-        if (faithPromise > 0) recordsToInsert.push({ ...base, transaction_type: 'faith_promise', amount: faithPromise });
+        if (faithPromise > 0) recordsToInsert.push({ ...base, transaction_type: 'faith_promise', amount: faithPromise, faith_promise_year: Number(editingRow.date.slice(0, 4)) });
         if (loveGift > 0) recordsToInsert.push({ ...base, transaction_type: 'love_gift', amount: loveGift });
         if (pledge > 0) recordsToInsert.push({ ...base, transaction_type: 'pledge', amount: pledge, pledge_purpose: editForm.pledge_purpose || 'Unspecified' });
 

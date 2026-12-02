@@ -176,7 +176,8 @@ const FinancialRecordForm: React.FC = () => {
             recordsToInsert.push({
                 ...baseRecord,
                 transaction_type: 'faith_promise',
-                amount: Number(form.faith_promise_amount)
+                amount: Number(form.faith_promise_amount),
+                faith_promise_year: Number(form.transaction_date.slice(0, 4))
             });
         }
         if (Number(form.love_gift_amount) > 0) {

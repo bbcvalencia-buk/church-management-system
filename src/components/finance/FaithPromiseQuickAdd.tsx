@@ -35,7 +35,7 @@ const FaithPromiseQuickAdd: React.FC<Props> = ({ memberId, memberName, year, onC
                 member_id: memberId,
                 transaction_date: date,
                 records: [
-                    { transaction_type: 'faith_promise', amount: Number(amount) }
+                    { transaction_type: 'faith_promise', amount: Number(amount), faith_promise_year: year }
                 ]
             });
             onSuccess();
