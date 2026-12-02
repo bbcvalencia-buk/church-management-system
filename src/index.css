@@ -162,3 +162,44 @@
 .animate-slide-in-right {
   animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@page financialStatementA4 {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  .statement-print-shell {
+    display: block !important;
+    width: 210mm !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .statement-print-canvas {
+    width: 210mm !important;
+    margin: 0 !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  .statement-print-page {
+    page: financialStatementA4;
+    box-sizing: border-box !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    break-after: page;
+    page-break-after: always;
+    overflow: hidden !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .statement-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

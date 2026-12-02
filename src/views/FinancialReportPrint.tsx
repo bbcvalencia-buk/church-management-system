@@ -435,9 +435,12 @@ const FinancialReportPrint: React.FC = () => {
     const handleDownloadPng = async () => {
         if (!reportRef.current || reportData.length !== 1) return;
         setGeneratingPng(true);
+        const reportNode = reportRef.current;
+        const originalTransform = reportNode.style.transform;
         try {
-            // Exact ISO A4 Portrait at 300 DPI: 2480 x 3508 px
-            const dataUrl = await htmlToImage.toPng(reportRef.current, {
+            reportNode.style.transform = "none";
+            // Exact ISO A4 portrait at 300 DPI, independent of the preview zoom.
+            const dataUrl = await htmlToImage.toPng(reportNode, {
                 canvasWidth: 2480,
                 canvasHeight: 3508,
                 pixelRatio: 1,
@@ -453,6 +456,7 @@ const FinancialReportPrint: React.FC = () => {
             console.error("PNG generation failed:", error);
             alert("Failed to generate PNG: " + (error as Error).message);
         } finally {
+            reportNode.style.transform = originalTransform;
             setGeneratingPng(false);
         }
     };
@@ -793,10 +797,10 @@ const FinancialReportPrint: React.FC = () => {
                 ))}
             </div>
 
-            <div className="flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto print:block print:bg-white print:p-0">
+            <div className="statement-print-shell flex justify-center bg-gray-100 p-6 min-h-screen overflow-auto print:block print:bg-white print:p-0">
                 <div
                     ref={reportRef}
-                    className="w-[210mm] bg-white text-black shadow-2xl transition-transform"
+                    className="statement-print-canvas w-[210mm] bg-white text-black shadow-2xl transition-transform"
                     style={{ transform: `scale(${previewZoom})`, transformOrigin: "top center" }}
                 >
                     {loading ? (
@@ -811,7 +815,7 @@ const FinancialReportPrint: React.FC = () => {
                             return (
                                 <div
                                     key={entry.member.id}
-                                    className="w-[210mm] h-[297mm] p-[8mm] flex flex-col justify-between overflow-hidden border-b border-dashed border-gray-200 last:border-0"
+                                    className="statement-print-page w-[210mm] h-[297mm] p-[8mm] flex flex-col justify-between overflow-hidden border-b border-dashed border-gray-200 last:border-0"
                                 >
                                     <div>
                                         <div className="text-center border-b border-slate-400 pb-2">
