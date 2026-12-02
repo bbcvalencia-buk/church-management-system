@@ -169,6 +169,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
             transaction_date: string;
             transaction_type: string;
             amount: number;
+            faith_promise_year?: number;
         }> = [];
 
         for (const r of validRows) {
