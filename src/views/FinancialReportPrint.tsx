@@ -112,6 +112,8 @@ const FinancialReportPrint: React.FC = () => {
     const [selectedMemberId, setSelectedMemberId] = useState<string>("all");
     const [memberSearch, setMemberSearch] = useState("");
     const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+    const [includeLoveGifts, setIncludeLoveGifts] = useState(true);
+    const [includePledges, setIncludePledges] = useState(true);
 
     const [members, setMembers] = useState<Member[]>([]);
     const [reportData, setReportData] = useState<ReportData[]>([]);
@@ -358,8 +360,8 @@ const FinancialReportPrint: React.FC = () => {
         const valueColumns = [
             { key: "tithe" as const, label: "TITHE" },
             { key: "fpGiven" as const, label: "FP" },
-            { key: "loveGift" as const, label: "LOVE" },
-            { key: "pledge" as const, label: "PLEDGE" }
+            ...(includeLoveGifts ? [{ key: "loveGift" as const, label: "LOVE" }] : []),
+            ...(includePledges ? [{ key: "pledge" as const, label: "PLEDGE" }] : [])
         ];
         const valueCol = (width - dayCol) / valueColumns.length;
         const rowH = 2.1;
@@ -493,29 +495,6 @@ const FinancialReportPrint: React.FC = () => {
             if (reportData.length === 0) return;
 
             const pdf = new jsPDF("p", "mm", "a4");
-            let logoDataUrl: string | null = null;
-            try {
-                const response = await fetch("/logo.svg");
-                if (response.ok) {
-                    const svgBlob = new Blob([await response.text()], { type: "image/svg+xml" });
-                    const objectUrl = URL.createObjectURL(svgBlob);
-                    logoDataUrl = await new Promise<string>((resolve, reject) => {
-                        const image = new Image();
-                        image.onload = () => {
-                            const canvas = document.createElement("canvas");
-                            canvas.width = 240;
-                            canvas.height = 240;
-                            canvas.getContext("2d")?.drawImage(image, 0, 0, 240, 240);
-                            URL.revokeObjectURL(objectUrl);
-                            resolve(canvas.toDataURL("image/png"));
-                        };
-                        image.onerror = () => { URL.revokeObjectURL(objectUrl); reject(new Error("Logo could not be rendered")); };
-                        image.src = objectUrl;
-                    });
-                }
-            } catch (logoError) {
-                console.warn("Could not embed church logo in statement PDF:", logoError);
-            }
             const pageWidth = pdf.internal.pageSize.getWidth();
             const pageHeight = pdf.internal.pageSize.getHeight();
             const margin = 12;
@@ -527,8 +506,6 @@ const FinancialReportPrint: React.FC = () => {
                 if (index > 0) pdf.addPage();
 
                 let y = margin;
-
-                if (logoDataUrl) pdf.addImage(logoDataUrl, "PNG", margin, y - 1, 11, 11);
 
                 pdf.setFont("helvetica", "bold");
                 pdf.setFontSize(14);
@@ -607,9 +584,11 @@ const FinancialReportPrint: React.FC = () => {
                 ySummary += 3.7;
                 pdf.text(`Total Faith Promise Given: P${formatAmount(statement.fpGiven, false)}`, margin, ySummary);
                 ySummary += 3.7;
-                pdf.text(`Total Love Gifts: P${formatAmount(statement.yearLoveGift, false)}`, margin, ySummary);
-                ySummary += 3.7;
-                pdf.text(`Total Pledges: P${formatAmount(statement.yearPledge, false)}`, margin, ySummary);
+                if (includeLoveGifts) {
+                    pdf.text(`Total Love Gifts: P${formatAmount(statement.yearLoveGift, false)}`, margin, ySummary);
+                    ySummary += 3.7;
+                }
+                if (includePledges) pdf.text(`Total Pledges: P${formatAmount(statement.yearPledge, false)}`, margin, ySummary);
 
                 const boxX = pageWidth - margin - 62;
                 const boxY = summaryStartY + 2;
@@ -657,8 +636,8 @@ const FinancialReportPrint: React.FC = () => {
                             <th className="text-left px-1.5 py-0.5 w-7">Day</th>
                             <th className="text-right px-1.5 py-0.5">Tithe</th>
                             <th className="text-right px-1.5 py-0.5">FP</th>
-                            <th className="text-right px-1.5 py-0.5">Love</th>
-                            <th className="text-right px-1.5 py-0.5">Pledge</th>
+                            {includeLoveGifts && <th className="text-right px-1.5 py-0.5">Love</th>}
+                            {includePledges && <th className="text-right px-1.5 py-0.5">Pledge</th>}
                         </tr>
                     </thead>
                     <tbody>
@@ -667,16 +646,16 @@ const FinancialReportPrint: React.FC = () => {
                                 <td className="px-1.5 py-0.5 text-slate-700 font-semibold">{row.day}</td>
                                 <td className="px-1.5 py-0.5 text-right">{formatAmount(row.tithe)}</td>
                                 <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(row.fpGiven)}</td>
-                                <td className="px-1.5 py-0.5 text-right">{formatAmount(row.loveGift)}</td>
-                                <td className="px-1.5 py-0.5 text-right">{formatAmount(row.pledge)}</td>
+                                {includeLoveGifts && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.loveGift)}</td>}
+                                {includePledges && <td className="px-1.5 py-0.5 text-right">{formatAmount(row.pledge)}</td>}
                             </tr>
                         ))}
                         <tr className="bg-slate-50 border-t border-slate-300 font-bold text-slate-900">
                             <td className="px-1.5 py-0.5">TOT</td>
                             <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.tithe)}</td>
                             <td className="px-1.5 py-0.5 text-right text-blue-700">{formatAmount(month.totals.fpGiven)}</td>
-                            <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.loveGift)}</td>
-                            <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.pledge)}</td>
+                            {includeLoveGifts && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.loveGift)}</td>}
+                            {includePledges && <td className="px-1.5 py-0.5 text-right">{formatAmount(month.totals.pledge)}</td>}
                         </tr>
                     </tbody>
                 </table>
@@ -750,6 +729,24 @@ const FinancialReportPrint: React.FC = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border border-[var(--color-border)] bg-gray-50 px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={includeLoveGifts}
+                                onChange={(event) => setIncludeLoveGifts(event.target.checked)}
+                                className="h-4 w-4 rounded border-gray-300 text-[var(--color-primary)] focus:ring-[var(--color-primary)]"
+                            />
+                            <span className="text-sm font-semibold text-[var(--color-text-main)]">Show Love Gifts</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={includePledges}
+                                onChange={(event) => setIncludePledges(event.target.checked)}
+                                className="h-4 w-4 rounded border-gray-300 text-[var(--color-primary)] focus:ring-[var(--color-primary)]"
+                            />
+                            <span className="text-sm font-semibold text-[var(--color-text-main)]">Show Pledges</span>
+                        </label>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -817,8 +814,7 @@ const FinancialReportPrint: React.FC = () => {
                                     className="w-[210mm] h-[297mm] p-[8mm] flex flex-col justify-between overflow-hidden border-b border-dashed border-gray-200 last:border-0"
                                 >
                                     <div>
-                                        <div className="relative text-center border-b border-slate-400 pb-2">
-                                            <img src="/logo.svg" alt="Church logo" className="absolute left-0 top-0 h-10 w-10 object-contain" />
+                                        <div className="text-center border-b border-slate-400 pb-2">
                                             <h1 className="text-xl font-black uppercase tracking-wide text-slate-900">{churchSettings.church_name}</h1>
                                             {churchSettings.church_address && (
                                                 <p className="text-[10px] text-slate-600">{churchSettings.church_address}</p>
@@ -852,8 +848,8 @@ const FinancialReportPrint: React.FC = () => {
                                                 <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
                                                     <p>Total Tithes: <span className="font-bold">P{formatAmount(statement.yearTithe, false)}</span></p>
                                                     <p>Faith Promise Given: <span className="font-bold text-[var(--color-primary)]">P{formatAmount(statement.fpGiven, false)}</span></p>
-                                                    <p>Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>
-                                                    <p>Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>
+                                                    {includeLoveGifts && <p>Love Gifts: <span className="font-bold">P{formatAmount(statement.yearLoveGift, false)}</span></p>}
+                                                    {includePledges && <p>Pledges: <span className="font-bold">P{formatAmount(statement.yearPledge, false)}</span></p>}
                                                 </div>
                                             </div>
                                             <div className="text-right">
