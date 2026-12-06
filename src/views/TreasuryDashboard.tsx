@@ -375,7 +375,7 @@ const TreasuryDashboard: React.FC = () => {
             date: row.date,
             transaction_type: row.transaction_type,
             amount: row.amount,
-            pledge_purpose: row.pledge_purpose || null
+            pledge_purpose: row.pledge_purpose || ''
         });
         try {
             setEditMembers(await memberService.getAllMembers());
