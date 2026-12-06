@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { X, Plus, Trash2, AlertTriangle, CheckCircle2, Save } from "lucide-react";
+import { X, Plus, Trash2, AlertTriangle, CheckCircle2, Save, Search } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import * as financeService from "@/services/financeService";
 import { calculateBulkTotals, formatPHP, toCentavos, fromCentavos } from "@/lib/treasuryCalculations";
@@ -8,6 +8,8 @@ import { useToast } from "@/contexts/ToastContext";
 
 interface MemberOption {
     id: string;
+    id_number?: number;
+    member_number?: string | null;
     first_name: string;
     surname: string;
     membership_status: 'active' | 'inactive' | 'under_discipline';
@@ -16,6 +18,7 @@ interface MemberOption {
 interface BulkRow {
     rowId: string;
     member_id: string;
+    member_search: string;
     tithe: string;
     faith_promise: string;
     love_gift: string;
@@ -36,6 +39,7 @@ const DRAFT_STORAGE_KEY = "treasury-bulk-entry-draft";
 const createEmptyRow = (): BulkRow => ({
     rowId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     member_id: "",
+    member_search: "",
     tithe: "",
     faith_promise: "",
     love_gift: "",
@@ -61,6 +65,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
     const [showReview, setShowReview] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [hasDraft, setHasDraft] = useState(false);
+    const [activeMemberSearchRowId, setActiveMemberSearchRowId] = useState<string | null>(null);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -68,7 +73,7 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
         const loadMembers = async () => {
             let req = supabase
                 .from("members")
-                .select("id, first_name, surname, membership_status")
+                .select("id, id_number, member_number, first_name, surname, membership_status")
                 .order("surname", { ascending: true });
             if (!includeInactiveMembers) req.eq('membership_status', 'active');
             const { data, error } = await req;
@@ -151,6 +156,22 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
     const updateRow = (rowId: string, field: keyof BulkRow, value: string) => {
         setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, [field]: value } : r)));
     };
+
+    const updateContributorSearch = (rowId: string, value: string) => {
+        setRows((prev) => prev.map((row) => row.rowId === rowId
+            ? { ...row, member_search: value, member_id: '' }
+            : row));
+        setActiveMemberSearchRowId(rowId);
+    };
+
+    const selectContributor = (rowId: string, memberId: string, label: string) => {
+        setRows((prev) => prev.map((row) => row.rowId === rowId
+            ? { ...row, member_id: memberId, member_search: label }
+            : row));
+        setActiveMemberSearchRowId(null);
+    };
+
+    const memberLabel = (member: MemberOption) => `${member.surname}, ${member.first_name}${member.member_number ? ` · ${member.member_number}` : member.id_number ? ` · ${member.id_number}` : ''}`;
 
     const addRow = () => setRows((prev) => [...prev, createEmptyRow()]);
 
@@ -320,22 +341,39 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
                                 {rows.map((row) => {
                                     const rowTotal = fromCentavos(toCentavos(row.tithe) + toCentavos(row.faith_promise) + toCentavos(row.love_gift) + toCentavos(row.pledge));
                                     const isDup = row.member_id && duplicateMemberIds.has(row.member_id);
+                                    const searchTerm = row.member_search.trim().toLocaleLowerCase();
+                                    const suggestions = members.filter((member) => `${member.first_name} ${member.surname} ${member.member_number || ''} ${member.id_number || ''}`.toLocaleLowerCase().includes(searchTerm)).slice(0, 8);
+                                    const selectedMember = members.find((member) => member.id === row.member_id);
+                                    const contributorValue = row.member_search || (row.member_id === '__anonymous__' ? 'Anonymous / Unidentified Contributor' : selectedMember ? memberLabel(selectedMember) : '');
                                     return (
                                         <tr key={row.rowId} className={isDup ? "bg-amber-50/50" : ""}>
-                                            <td className="px-3 py-2">
-                                                <select
-                                                    value={row.member_id}
-                                                    onChange={(e) => updateRow(row.rowId, "member_id", e.target.value)}
-                                                    className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm"
-                                                >
-                                                    <option value="">-- Select Member --</option>
-                                                    <option value="__anonymous__">Anonymous contribution</option>
-                                {members.map((m) => (
-                                                        <option key={m.id} value={m.id}>
-                                                            {m.surname}, {m.first_name}{m.membership_status !== 'active' ? ` (${m.membership_status.replace('_', ' ')})` : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
+                                            <td className="relative px-3 py-2">
+                                                <div className="relative min-w-44">
+                                                    <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                                                    <input
+                                                        type="search"
+                                                        role="combobox"
+                                                        aria-label={`Search contributor for row`}
+                                                        aria-autocomplete="list"
+                                                        aria-expanded={activeMemberSearchRowId === row.rowId}
+                                                        aria-controls={`bulk-contributor-options-${row.rowId}`}
+                                                        autoComplete="off"
+                                                        placeholder="Search contributor"
+                                                        value={contributorValue}
+                                                        onFocus={() => setActiveMemberSearchRowId(row.rowId)}
+                                                        onBlur={() => window.setTimeout(() => setActiveMemberSearchRowId((current) => current === row.rowId ? null : current), 120)}
+                                                        onChange={(event) => updateContributorSearch(row.rowId, event.target.value)}
+                                                        className="w-full rounded border border-gray-300 bg-white py-1.5 pl-8 pr-2 text-sm"
+                                                    />
+                                                    {activeMemberSearchRowId === row.rowId && <div id={`bulk-contributor-options-${row.rowId}`} role="listbox" className="absolute left-0 top-full z-40 mt-1 max-h-56 w-64 overflow-y-auto rounded border border-gray-200 bg-white py-1 shadow-lg">
+                                                        <button type="button" role="option" aria-selected={row.member_id === '__anonymous__'} onMouseDown={(event) => event.preventDefault()} onClick={() => selectContributor(row.rowId, '__anonymous__', 'Anonymous / Unidentified Contributor')} className="block w-full border-b border-gray-100 px-3 py-2 text-left text-sm font-medium text-gray-700 hover:bg-blue-50">Anonymous / Unidentified Contributor</button>
+                                                        {suggestions.map((member) => <button key={member.id} type="button" role="option" aria-selected={row.member_id === member.id} onMouseDown={(event) => event.preventDefault()} onClick={() => selectContributor(row.rowId, member.id, memberLabel(member))} className="block w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-blue-50">
+                                                            <span className="block font-medium">{member.first_name} {member.surname}</span>
+                                                            <span className="block text-xs text-gray-500">{member.member_number || member.id_number || member.id}{member.membership_status !== 'active' ? ` · ${member.membership_status.replace('_', ' ')}` : ''}</span>
+                                                        </button>)}
+                                                        {suggestions.length === 0 && <p className="px-3 py-2 text-xs text-gray-500">No contributors match this search.</p>}
+                                                    </div>}
+                                                </div>
                                             </td>
                                             <td className="px-3 py-2">
                                                 <input
