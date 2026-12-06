@@ -213,7 +213,8 @@ const TreasuryDashboard: React.FC = () => {
             setRawRecords(data || []);
         } catch (err) {
             console.error("Error fetching financial records:", err);
-            showToast('Failed to load financial records.', 'error');
+            const message = err instanceof Error ? err.message : 'Unknown database error.';
+            showToast(`Failed to load financial records: ${message}`, 'error');
         } finally {
             setLoading(false);
         }

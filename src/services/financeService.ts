@@ -6,20 +6,36 @@ import { buildFinancialRecordUpdatePayload, type FinancialRecordUpdate } from ".
  * Fetches financial records within a date range and by deletion status.
  */
 export const getFinancialRecords = async (start: string, end: string, activeTab: 'active' | 'deleted' | 'faith_promise'): Promise<any[]> => {
-    let query = supabase
-        .from('financial_records')
-        .select('id, member_id, transaction_date, transaction_type, amount, pledge_purpose, payment_method, reference_number, envelope_number, deleted_at, members(first_name, surname, membership_status)')
-        .gte('transaction_date', start)
-        .lte('transaction_date', end)
-        .order('transaction_date', { ascending: false });
+    const runQuery = async (withTreasuryMetadata: boolean): Promise<{ data: any[] | null; error: { message: string } | null }> => {
+        let query = supabase
+            .from('financial_records')
+            .select(withTreasuryMetadata
+                ? 'id, member_id, transaction_date, transaction_type, amount, pledge_purpose, payment_method, reference_number, envelope_number, deleted_at, members(first_name, surname, membership_status)'
+                : 'id, member_id, transaction_date, transaction_type, amount, pledge_purpose, deleted_at, members(first_name, surname, membership_status)')
+            .gte('transaction_date', start)
+            .lte('transaction_date', end)
+            .order('transaction_date', { ascending: false });
 
-    if (activeTab === 'deleted') {
-        query = query.not('deleted_at', 'is', null);
-    } else {
-        query = query.is('deleted_at', null);
+        if (activeTab === 'deleted') query = query.not('deleted_at', 'is', null);
+        else query = query.is('deleted_at', null);
+        return await query as { data: any[] | null; error: { message: string } | null };
+    };
+
+    let { data, error } = await runQuery(true);
+    const metadataNotInstalled = error && /payment_method|reference_number|envelope_number/i.test(error.message)
+        && /does not exist|schema cache|could not find/i.test(error.message);
+    if (metadataNotInstalled) {
+        // Keep the ledger readable while the additive Treasury migration is being rolled out.
+        const fallback = await runQuery(false);
+        data = fallback.data;
+        error = fallback.error;
+        if (!error) data = (data || []).map((record) => ({
+            ...record,
+            payment_method: null,
+            reference_number: null,
+            envelope_number: null
+        }));
     }
-
-    const { data, error } = await query;
 
     if (error) {
         throw new Error(`Failed to fetch financial records: ${error.message}`);
