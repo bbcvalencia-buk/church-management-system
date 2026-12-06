@@ -12,8 +12,10 @@ type ContributionCategory = 'tithe' | 'faith_promise' | 'love_gift' | 'pledge';
 
 interface ContributionForm {
     transaction_date: string;
-    transaction_type: ContributionCategory;
-    amount: number | '';
+    tithe_amount: number | '';
+    faith_promise_amount: number | '';
+    love_gift_amount: number | '';
+    pledge_amount: number | '';
     pledge_purpose: string;
     notes: string;
 }
@@ -25,8 +27,10 @@ const localToday = () => {
 
 const createInitialState = (): ContributionForm => ({
     transaction_date: localToday(),
-    transaction_type: 'tithe',
-    amount: '',
+    tithe_amount: '',
+    faith_promise_amount: '',
+    love_gift_amount: '',
+    pledge_amount: '',
     pledge_purpose: '',
     notes: ''
 });
@@ -119,6 +123,8 @@ const FinancialRecordForm: React.FC = () => {
     const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (saving) return;
+        const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+        const saveAnother = submitter?.value === 'save-another';
         if (checkingPeriod || periodLocked) {
             showToast(periodLocked ? 'This financial period is locked.' : 'Checking the financial period. Please try again shortly.', 'error');
             return;
@@ -127,12 +133,17 @@ const FinancialRecordForm: React.FC = () => {
             showToast('Select a member or choose Anonymous / Unidentified Contributor.', 'error');
             return;
         }
-        const amount = Number(form.amount);
-        if (!Number.isFinite(amount) || amount <= 0) {
-            showToast('Enter an amount greater than ₱0.00.', 'error');
+        const amounts: Array<{ transaction_type: ContributionCategory; amount: number }> = [
+            { transaction_type: 'tithe', amount: Number(form.tithe_amount) },
+            { transaction_type: 'faith_promise', amount: Number(form.faith_promise_amount) },
+            { transaction_type: 'love_gift', amount: Number(form.love_gift_amount) },
+            { transaction_type: 'pledge', amount: Number(form.pledge_amount) }
+        ].filter((entry) => Number.isFinite(entry.amount) && entry.amount > 0);
+        if (amounts.length === 0) {
+            showToast('Enter at least one contribution amount greater than ₱0.00.', 'error');
             return;
         }
-        if (form.transaction_type === 'pledge' && !form.pledge_purpose.trim()) {
+        if (Number(form.pledge_amount) > 0 && !form.pledge_purpose.trim()) {
             showToast('Enter a purpose for this pledge.', 'error');
             return;
         }
@@ -142,15 +153,15 @@ const FinancialRecordForm: React.FC = () => {
         }
 
         const memberId = anonymousContribution ? null : selectedMember!.id;
-        const record = {
+        const records = amounts.map((entry) => ({
             member_id: memberId,
             transaction_date: form.transaction_date,
-            transaction_type: form.transaction_type,
-            amount,
+            transaction_type: entry.transaction_type,
+            amount: entry.amount,
             notes: form.notes.trim() || null,
-            ...(form.transaction_type === 'faith_promise' ? { faith_promise_year: Number(form.transaction_date.slice(0, 4)) } : {}),
-            ...(form.transaction_type === 'pledge' ? { pledge_purpose: form.pledge_purpose.trim() } : {})
-        };
+            ...(entry.transaction_type === 'faith_promise' ? { faith_promise_year: Number(form.transaction_date.slice(0, 4)) } : {}),
+            ...(entry.transaction_type === 'pledge' ? { pledge_purpose: form.pledge_purpose.trim() } : {})
+        }));
 
         setSaving(true);
         try {
@@ -169,13 +180,18 @@ const FinancialRecordForm: React.FC = () => {
                 }
             }
 
-            await submitFinancialMutation('INSERT', { records: [record], duplicate_override: duplicateOverride });
+            await submitFinancialMutation('INSERT', { records, duplicate_override: duplicateOverride });
             clearFormDraft();
             clearMemberDraft();
             setMemberSearch('');
             setAnonymousContribution(false);
-            showToast('Contribution saved successfully.', 'success');
-            navigate('/finance');
+            if (saveAnother) {
+                setForm({ ...createInitialState(), transaction_date: form.transaction_date });
+                showToast(`${records.length} contribution record${records.length === 1 ? '' : 's'} saved. Ready for another contribution.`, 'success');
+            } else {
+                showToast(`${records.length} contribution record${records.length === 1 ? '' : 's'} saved successfully.`, 'success');
+                navigate('/finance');
+            }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown database error.';
             showToast(`Could not save contribution: ${message}`, 'error');
@@ -224,19 +240,27 @@ const FinancialRecordForm: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                    <div className="space-y-2">
-                        <label htmlFor="contribution-category" className="text-sm font-semibold text-[var(--color-text-main)]">Contribution category <span className="text-red-600">*</span></label>
-                        <select id="contribution-category" required value={form.transaction_type} onChange={(event) => setForm({ ...form, transaction_type: event.target.value as ContributionCategory, pledge_purpose: event.target.value === 'pledge' ? form.pledge_purpose : '' })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white px-3 text-sm text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50">
-                            {CATEGORY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                        </select>
+                <div className="space-y-3">
+                    <div>
+                        <h2 className="text-sm font-semibold text-[var(--color-text-main)]">Contribution amounts <span className="text-red-600">*</span></h2>
+                        <p className="mt-1 text-xs text-[var(--color-text-muted)]">Enter one or more amounts. Each amount is saved as its own transaction.</p>
                     </div>
-                    <div className="space-y-2">
-                        <label htmlFor="contribution-amount" className="text-sm font-semibold text-[var(--color-text-main)]">Amount <span className="text-red-600">*</span></label>
-                        <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[var(--color-text-muted)]">₱</span><input id="contribution-amount" type="number" min="0.01" step="0.01" inputMode="decimal" required placeholder="0.00" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value === '' ? '' : Number(event.target.value) })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50" /></div>
-                        <p className="flex items-center gap-1 text-xs text-[var(--color-text-muted)]"><Info size={13} aria-hidden="true" /> Enter an amount greater than ₱0.00.</p>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <label htmlFor="tithe-amount" className="space-y-1.5 text-sm font-medium text-[var(--color-text-main)]">Tithes (PHP)
+                            <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[var(--color-text-muted)]">₱</span><input id="tithe-amount" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={form.tithe_amount} onChange={(event) => setForm({ ...form, tithe_amount: event.target.value === '' ? '' : Number(event.target.value) })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm" /></div>
+                        </label>
+                        <label htmlFor="faith-promise-amount" className="space-y-1.5 text-sm font-medium text-[var(--color-text-main)]">Faith Promise (PHP)
+                            <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[var(--color-text-muted)]">₱</span><input id="faith-promise-amount" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={form.faith_promise_amount} onChange={(event) => setForm({ ...form, faith_promise_amount: event.target.value === '' ? '' : Number(event.target.value) })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm" /></div>
+                        </label>
+                        <label htmlFor="love-gift-amount" className="space-y-1.5 text-sm font-medium text-[var(--color-text-main)]">Love Gift (PHP)
+                            <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[var(--color-text-muted)]">₱</span><input id="love-gift-amount" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={form.love_gift_amount} onChange={(event) => setForm({ ...form, love_gift_amount: event.target.value === '' ? '' : Number(event.target.value) })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm" /></div>
+                        </label>
+                        <label htmlFor="pledge-amount" className="space-y-1.5 text-sm font-medium text-[var(--color-text-main)]">Pledge (PHP)
+                            <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[var(--color-text-muted)]">₱</span><input id="pledge-amount" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={form.pledge_amount} onChange={(event) => setForm({ ...form, pledge_amount: event.target.value === '' ? '' : Number(event.target.value) })} className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white pl-8 pr-3 font-mono text-sm" /></div>
+                        </label>
                     </div>
-                    {form.transaction_type === 'pledge' && <div className="space-y-2 md:col-span-2">
+                    <p className="flex items-center gap-1 text-xs text-[var(--color-text-muted)]"><Info size={13} aria-hidden="true" /> Amounts must be greater than ₱0.00. At least one is required.</p>
+                    {Number(form.pledge_amount) > 0 && <div className="space-y-2">
                         <label htmlFor="pledge-purpose" className="text-sm font-semibold text-[var(--color-text-main)]">Pledge purpose <span className="text-red-600">*</span></label>
                         <input id="pledge-purpose" type="text" required value={form.pledge_purpose} onChange={(event) => setForm({ ...form, pledge_purpose: event.target.value })} placeholder="Enter the purpose of this pledge" className="h-11 w-full rounded-md border border-[var(--color-border)] bg-white px-3 text-sm text-[var(--color-text-main)] focus:ring-2 focus:ring-[var(--color-primary)]/50" />
                     </div>}
@@ -248,7 +272,10 @@ const FinancialRecordForm: React.FC = () => {
 
                 <div className="flex flex-col-reverse justify-between gap-3 border-t border-[var(--color-border)] pt-4 sm:flex-row">
                     <button type="button" onClick={() => navigate('/finance')} className="h-11 rounded-md px-4 text-sm font-medium text-gray-600 hover:bg-gray-100">Cancel</button>
-                    <button type="submit" disabled={saving || checkingPeriod || periodLocked} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? 'Saving…' : 'Save Contribution'}</button>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row">
+                        <button type="submit" name="save-mode" value="save-another" disabled={saving || checkingPeriod || periodLocked} className="h-11 rounded-md border border-[var(--color-border)] bg-white px-4 text-sm font-semibold text-[var(--color-text-main)] hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Saving…' : 'Save Another Contribution'}</button>
+                        <button type="submit" name="save-mode" value="finish" disabled={saving || checkingPeriod || periodLocked} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? 'Saving…' : 'Save Contribution'}</button>
+                    </div>
                 </div>
             </form>
         </div>
