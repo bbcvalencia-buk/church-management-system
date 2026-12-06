@@ -60,6 +60,10 @@ const FinancialRecordForm: React.FC = () => {
     const [includeInactiveMembers, setIncludeInactiveMembers] = useState(false);
     const [selectedMember, setSelectedMember, clearMemberDraft] = useSessionValue<Member | null>('financial-record-member', null);
     const [memberRegistryCount, setMemberRegistryCount] = useState<number | null>(null);
+    const [anonymousContribution, setAnonymousContribution] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState('');
+    const [referenceNumber, setReferenceNumber] = useState('');
+    const [envelopeNumber, setEnvelopeNumber] = useState('');
 
     useEffect(() => {
         const initializeTransactionDate = async () => {
@@ -153,16 +157,22 @@ const FinancialRecordForm: React.FC = () => {
         }
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
         const addAnother = submitter?.value === 'add-another';
-        if (!selectedMember) {
+        if (!selectedMember && !anonymousContribution) {
             showToast("Please select a member.", 'error');
+            return;
+        }
+        if (Number(form.pledge_amount) > 0 && !form.pledge_purpose.trim()) {
+            showToast("Please enter a purpose for this pledge.", 'error');
             return;
         }
 
         const recordsToInsert = [];
         const baseRecord = {
-            member_id: selectedMember.id,
+            member_id: anonymousContribution ? null : selectedMember!.id,
             transaction_date: form.transaction_date,
-            created_at: new Date().toISOString() // Manual timestamp if needed, otherwise db handles it
+            payment_method: paymentMethod.trim() || null,
+            reference_number: referenceNumber.trim() || null,
+            envelope_number: envelopeNumber.trim() || null
         };
 
         if (Number(form.tithe_amount) > 0) {
@@ -192,7 +202,7 @@ const FinancialRecordForm: React.FC = () => {
                 ...baseRecord,
                 transaction_type: 'pledge',
                 amount: Number(form.pledge_amount),
-                pledge_purpose: form.pledge_purpose || 'Unspecified'
+                pledge_purpose: form.pledge_purpose.trim()
             });
         }
 
@@ -203,7 +213,16 @@ const FinancialRecordForm: React.FC = () => {
 
         setSaving(true);
         try {
-            await submitFinancialMutation('INSERT', { records: recordsToInsert });
+            const existing = await financeService.getFinancialRecordsForDuplicateCheck(anonymousContribution ? null : selectedMember!.id, form.transaction_date);
+            const matchingIds = existing.filter((oldRecord) => recordsToInsert.some((record) =>
+                record.transaction_type === oldRecord.transaction_type && Number(record.amount) === Number(oldRecord.amount) &&
+                String(record.pledge_purpose || '') === String(oldRecord.pledge_purpose || '')
+            )).map((record) => record.id as string);
+            if (matchingIds.length > 0 && !window.confirm('A similar contribution already exists for this contributor and date. Continue and record this as a possible duplicate?')) {
+                setSaving(false);
+                return;
+            }
+            await submitFinancialMutation('INSERT', { records: recordsToInsert, duplicate_override: matchingIds.length > 0 });
 
             // Keep the same date for the next entry, but reset amounts
             setForm({
@@ -212,6 +231,10 @@ const FinancialRecordForm: React.FC = () => {
             });
             clearMemberDraft();
             setMemberSearch("");
+            setAnonymousContribution(false);
+            setPaymentMethod('');
+            setReferenceNumber('');
+            setEnvelopeNumber('');
             showToast("Records saved successfully!", 'success');
             if (!addAnother) navigate('/finance');
         } catch (err: any) {
@@ -241,7 +264,9 @@ const FinancialRecordForm: React.FC = () => {
                 {/* Header Section: Member & Date */}
                 <div className="grid grid-cols-1 gap-4 border-b border-[var(--color-border)] pb-5 md:grid-cols-2">
                     <div className="space-y-2 relative">
-                        <label htmlFor="contribution-member" className="text-sm font-semibold text-[var(--color-text-main)]">Member</label>
+                        <label htmlFor="contribution-member" className="text-sm font-semibold text-[var(--color-text-main)]">Contributor</label>
+                        <label className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]"><input type="checkbox" checked={anonymousContribution} onChange={(event) => { setAnonymousContribution(event.target.checked); setSelectedMember(null); setMemberSearch(''); }} /> Record as anonymous contribution</label>
+                        {!anonymousContribution && <>
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" size={18} />
                             <input
@@ -300,6 +325,7 @@ const FinancialRecordForm: React.FC = () => {
                                 This is a new system with no member records yet. Add members in the Members Directory first.
                             </p>
                         )}
+                        </>}
                     </div>
 
                     <div className="space-y-2">
@@ -406,24 +432,25 @@ const FinancialRecordForm: React.FC = () => {
                             </label>
                             <label htmlFor="pledge-purpose" className="space-y-1 text-xs font-medium text-gray-600">
                                 Purpose
-                                <select
+                                <input
                                     id="pledge-purpose"
+                                    type="text"
                                     value={form.pledge_purpose}
                                     onChange={(e) => setForm({ ...form, pledge_purpose: e.target.value })}
+                                    placeholder="Enter pledge purpose"
+                                    required={Number(form.pledge_amount) > 0}
                                     className="h-10 w-full rounded-md border border-[var(--color-border)] bg-white px-3 text-sm text-[var(--color-text-main)] focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
-                                >
-                                    <option value="">Select purpose</option>
-                                    <option value="Building Fund">Building Fund</option>
-                                    <option value="Missions">Missions (General)</option>
-                                    <option value="Flower Fund">Flower Fund</option>
-                                    <option value="Youth Ministry">Youth Ministry</option>
-                                    <option value="Music Ministry">Music Ministry</option>
-                                    <option value="Other">Other</option>
-                                </select>
+                                />
                             </label>
                         </div>
                     </div>
 
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 rounded-md border border-[var(--color-border)] p-4 md:grid-cols-3">
+                    <label className="space-y-1 text-xs font-medium text-gray-600">Payment method<input type="text" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="Cash, bank, e-wallet…" className="h-10 w-full rounded-md border border-[var(--color-border)] px-3 text-sm" /></label>
+                    <label className="space-y-1 text-xs font-medium text-gray-600">Reference number<input type="text" value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} className="h-10 w-full rounded-md border border-[var(--color-border)] px-3 text-sm" /></label>
+                    <label className="space-y-1 text-xs font-medium text-gray-600">Envelope number<input type="text" value={envelopeNumber} onChange={(event) => setEnvelopeNumber(event.target.value)} className="h-10 w-full rounded-md border border-[var(--color-border)] px-3 text-sm" /></label>
                 </div>
 
                 <div className="flex flex-col-reverse justify-between gap-2 border-t border-[var(--color-border)] pt-4 sm:flex-row">

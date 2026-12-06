@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import type { FinancialRecord, FaithPromiseLedger } from "../types";
+import { buildFinancialRecordUpdatePayload, type FinancialRecordUpdate } from "../lib/financialRecordMutations";
 
 /**
  * Fetches financial records within a date range and by deletion status.
@@ -7,7 +8,7 @@ import type { FinancialRecord, FaithPromiseLedger } from "../types";
 export const getFinancialRecords = async (start: string, end: string, activeTab: 'active' | 'deleted' | 'faith_promise'): Promise<any[]> => {
     let query = supabase
         .from('financial_records')
-        .select('id, member_id, transaction_date, transaction_type, amount, pledge_purpose, deleted_at, members(first_name, surname, membership_status)')
+        .select('id, member_id, transaction_date, transaction_type, amount, pledge_purpose, payment_method, reference_number, envelope_number, deleted_at, members(first_name, surname, membership_status)')
         .gte('transaction_date', start)
         .lte('transaction_date', end)
         .order('transaction_date', { ascending: false });
@@ -23,6 +24,18 @@ export const getFinancialRecords = async (start: string, end: string, activeTab:
     if (error) {
         throw new Error(`Failed to fetch financial records: ${error.message}`);
     }
+    return data || [];
+};
+
+/** Finds same-day candidate records for duplicate warnings before saving. */
+export const getFinancialRecordsForDuplicateCheck = async (memberId: string | null, date: string): Promise<any[]> => {
+    let query = supabase.from('financial_records')
+        .select('id, transaction_type, amount, pledge_purpose')
+        .eq('transaction_date', date)
+        .is('deleted_at', null);
+    query = memberId ? query.eq('member_id', memberId) : query.is('member_id', null);
+    const { data, error } = await query;
+    if (error) throw new Error(`Failed to check possible duplicate contributions: ${error.message}`);
     return data || [];
 };
 
@@ -133,6 +146,11 @@ export const restoreFinancialTransaction = async (memberId: string, date: string
     await submitFinancialMutation('RESTORE', { member_id: memberId, transaction_date: date });
 };
 
+/** Restores one deleted financial record by its immutable database ID. */
+export const restoreFinancialRecord = async (recordId: string): Promise<void> => {
+    await submitFinancialMutation('RESTORE', { record_id: recordId });
+};
+
 /**
  * Atomically updates a financial transaction for a member and date.
  */
@@ -148,6 +166,15 @@ export const updateFinancialTransaction = async (
         new_date: newDate || originalDate,
         records
     });
+};
+
+/** Updates one existing transaction by its immutable database ID. */
+export const updateFinancialRecord = async (
+    recordId: string,
+    values: FinancialRecordUpdate
+): Promise<any> => {
+    const payload = buildFinancialRecordUpdatePayload(recordId, values);
+    return submitFinancialMutation('UPDATE', payload);
 };
 
 /**
@@ -278,9 +305,13 @@ export type FinancialMutationAction =
     | 'UNLOCK_PERIOD';
 
 export const batchCreateFinancialRecords = async (
-    records: Array<{ member_id: string; transaction_date: string; transaction_type: string; amount: number; pledge_purpose?: string }>
+    records: Array<{ member_id: string | null; transaction_date: string; transaction_type: string; amount: number; pledge_purpose?: string; faith_promise_year?: number }>,
+    duplicateOverride = false
 ): Promise<any> => {
-    return submitFinancialMutation('BATCH_CREATE', { records });
+    return submitFinancialMutation('BATCH_CREATE', {
+        records,
+        duplicate_override: duplicateOverride
+    });
 };
 
 /**

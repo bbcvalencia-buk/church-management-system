@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as financeService from "@/services/financeService";
+import * as memberService from "@/services/memberCrudService";
 import type { FinancialRecord, Member } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { PinConfirmModal } from "@/components/PinConfirmModal";
@@ -12,9 +13,10 @@ import FaithPromisePledgeForm from "@/components/finance/FaithPromisePledgeForm"
 import { FaithPromiseImport } from "@/components/finance/FaithPromiseImport";
 
 
-interface FinancialRecordWithMember extends FinancialRecord {
+type FinancialRecordWithMember = Omit<FinancialRecord, 'member_id'> & {
+    member_id: string | null;
     members?: Pick<Member, 'first_name' | 'surname' | 'membership_status'> | null;
-}
+};
 
 import { TreasuryActionHeader } from "@/components/Treasury/TreasuryActionHeader";
 import { TreasurySummaryCards } from "@/components/Treasury/TreasurySummaryCards";
@@ -23,7 +25,7 @@ import { EditTransactionModal } from "@/components/Treasury/EditTransactionModal
 import { BulkEntryModal } from "@/components/Treasury/BulkEntryModal";
 import { A4ExportModal } from "@/components/Treasury/A4ExportModal";
 import { CollectionVerificationModal } from "@/components/Treasury/CollectionVerificationModal";
-import type { AggregatedTransaction, EditTransactionForm } from "@/components/Treasury/types";
+import type { AggregatedTransaction, EditTransactionForm, FinancialTransactionRow } from "@/components/Treasury/types";
 import { EMPTY_EDIT_FORM } from "@/components/Treasury/types";
 
 const normalizeIsoDate = (value: string | null | undefined): string => {
@@ -38,7 +40,7 @@ const TreasuryDashboard: React.FC = () => {
     const canManageTreasury = roles.includes('church_administrator') || roles.includes('treasurer');
 
     const [rawRecords, setRawRecords] = useState<FinancialRecordWithMember[]>([]);
-    const [visibleRecords, setVisibleRecords] = useState<AggregatedTransaction[]>([]);
+    const [visibleTransactions, setVisibleTransactions] = useState<FinancialTransactionRow[]>([]);
     const [periodLocks, setPeriodLocks] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [updating, setUpdating] = useState(false);
@@ -96,11 +98,12 @@ const TreasuryDashboard: React.FC = () => {
     const [rangeStart, setRangeStart] = useState('');
     const [rangeEnd, setRangeEnd] = useState('');
 
-    const [confirmRevert, setConfirmRevert] = useState<{ isOpen: boolean; member_id: string | null; date: string | null; name: string }>({
-        isOpen: false, member_id: null, date: null, name: ''
+    const [confirmRevert, setConfirmRevert] = useState<{ isOpen: boolean; record_id: string | null; date: string | null; name: string }>({
+        isOpen: false, record_id: null, date: null, name: ''
     });
 
-    const [editingRow, setEditingRow] = useState<AggregatedTransaction | null>(null);
+    const [editingRow, setEditingRow] = useState<FinancialTransactionRow | null>(null);
+    const [editMembers, setEditMembers] = useState<Member[]>([]);
     const [editForm, setEditForm] = useState<EditTransactionForm>(EMPTY_EDIT_FORM);
 
     // PIN confirm modals
@@ -240,7 +243,7 @@ const TreasuryDashboard: React.FC = () => {
                     key,
                     member_id: record.member_id,
                     date: recordDate,
-                    member_name: record.members ? `${record.members.first_name} ${record.members.surname}` : 'Unknown',
+                    member_name: record.member_id === null ? 'Anonymous contributor' : record.members ? `${record.members.first_name} ${record.members.surname}` : 'Unknown',
                     member_status: record.members?.membership_status ?? null,
                     tithe: 0,
                     faith_promise: 0,
@@ -276,15 +279,55 @@ const TreasuryDashboard: React.FC = () => {
         return rows;
     }, [rawRecords, selectedMonth, selectedSunday, sortDirection, rangeStart, rangeEnd]);
 
+    const transactionRows = useMemo<FinancialTransactionRow[]>(() => rawRecords.flatMap((record) => {
+        const date = normalizeIsoDate(record.transaction_date);
+        if (!date || (selectedSunday && date !== selectedSunday)) return [];
+        if (selectedMonth !== 'all' && !rangeStart && date.slice(5, 7) !== String(Number(selectedMonth) + 1).padStart(2, '0')) return [];
+        if (rangeStart && rangeEnd && (date < rangeStart || date > rangeEnd)) return [];
+        return [{
+            id: record.id,
+            member_id: record.member_id,
+            date,
+            member_name: record.member_id === null ? 'Anonymous contributor' : record.members ? `${record.members.first_name} ${record.members.surname}` : 'Unknown',
+            member_status: record.members?.membership_status ?? null,
+            transaction_type: record.transaction_type,
+            amount: Number(record.amount) || 0,
+            pledge_purpose: record.pledge_purpose || '',
+            payment_method: record.payment_method || '',
+            reference_number: record.reference_number || '',
+            envelope_number: record.envelope_number || '',
+            is_deleted: !!record.deleted_at
+        }];
+    }).sort((a, b) => {
+        const dateDiff = a.date.localeCompare(b.date);
+        if (dateDiff !== 0) return sortDirection === 'asc' ? dateDiff : -dateDiff;
+        return a.member_name.localeCompare(b.member_name);
+    }), [rawRecords, selectedMonth, selectedSunday, sortDirection, rangeStart, rangeEnd]);
+
+    const visibleRecords = useMemo(() => {
+        const map = new Map<string, AggregatedTransaction>();
+        visibleTransactions.forEach((row) => {
+            const key = `${row.member_id}_${row.date}`;
+            const aggregate = map.get(key) || {
+                key, member_id: row.member_id, date: row.date, member_name: row.member_name,
+                member_status: row.member_status ?? null, tithe: 0, faith_promise: 0,
+                love_gift: 0, pledge: 0, total: 0, pledge_purpose: '', is_deleted: row.is_deleted
+            };
+            aggregate[row.transaction_type] += row.amount;
+            aggregate.total += row.amount;
+            if (row.transaction_type === 'pledge' && row.pledge_purpose) aggregate.pledge_purpose = row.pledge_purpose;
+            map.set(key, aggregate);
+        });
+        return [...map.values()];
+    }, [visibleTransactions]);
+
     const totals = useMemo(() => {
-        return visibleRecords.reduce((acc, curr) => ({
-            tithe: acc.tithe + curr.tithe,
-            faith_promise: acc.faith_promise + curr.faith_promise,
-            love_gift: acc.love_gift + curr.love_gift,
-            pledge: acc.pledge + curr.pledge,
-            total: acc.total + curr.total
+        return visibleTransactions.reduce((acc, curr) => ({
+            ...acc,
+            [curr.transaction_type]: acc[curr.transaction_type] + curr.amount,
+            total: acc.total + curr.amount
         }), { tithe: 0, faith_promise: 0, love_gift: 0, pledge: 0, total: 0 });
-    }, [visibleRecords]);
+    }, [visibleTransactions]);
 
     const formatCurrency = (amount: number) => {
         return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(amount);
@@ -325,15 +368,24 @@ const TreasuryDashboard: React.FC = () => {
         }
     };
 
-    const openEditModal = (row: AggregatedTransaction) => {
+    const openEditModal = async (row: FinancialTransactionRow) => {
         setEditingRow(row);
         setEditForm({
-            tithe_amount: row.tithe || '',
-            faith_promise_amount: row.faith_promise || '',
-            love_gift_amount: row.love_gift || '',
-            pledge_amount: row.pledge || '',
-            pledge_purpose: row.pledge_purpose || ''
+            member_id: row.member_id || '',
+            date: row.date,
+            transaction_type: row.transaction_type,
+            amount: row.amount,
+            pledge_purpose: row.pledge_purpose,
+            payment_method: row.payment_method,
+            reference_number: row.reference_number,
+            envelope_number: row.envelope_number
         });
+        try {
+            setEditMembers(await memberService.getAllMembers());
+        } catch (error) {
+            console.error('Could not load members for transaction editing:', error);
+            showToast('Could not load the member list. You can still edit this transaction.', 'error');
+        }
     };
 
     const closeEditModal = () => {
@@ -349,38 +401,30 @@ const TreasuryDashboard: React.FC = () => {
     const executeUpdateTransaction = async () => {
         if (!editingRow) return;
 
-        const tithe = Number(editForm.tithe_amount) || 0;
-        const faithPromise = Number(editForm.faith_promise_amount) || 0;
-        const loveGift = Number(editForm.love_gift_amount) || 0;
-        const pledge = Number(editForm.pledge_amount) || 0;
-
-        if (tithe <= 0 && faithPromise <= 0 && loveGift <= 0 && pledge <= 0) {
-            showToast('Please enter at least one amount greater than 0.', 'error');
+        const amount = Number(editForm.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || !editForm.date || (editForm.transaction_type === 'pledge' && !editForm.pledge_purpose.trim())) {
+            showToast('Enter a valid date and positive amount. Pledge transactions also need a purpose.', 'error');
             setPinModalAction({ isOpen: false, action: null });
             return;
         }
-
-        const recordsToInsert: any[] = [];
-        const base = { member_id: editingRow.member_id, transaction_date: editingRow.date };
-
-        if (tithe > 0) recordsToInsert.push({ ...base, transaction_type: 'tithe', amount: tithe });
-        if (faithPromise > 0) recordsToInsert.push({ ...base, transaction_type: 'faith_promise', amount: faithPromise, faith_promise_year: Number(editingRow.date.slice(0, 4)) });
-        if (loveGift > 0) recordsToInsert.push({ ...base, transaction_type: 'love_gift', amount: loveGift });
-        if (pledge > 0) recordsToInsert.push({ ...base, transaction_type: 'pledge', amount: pledge, pledge_purpose: editForm.pledge_purpose || 'Unspecified' });
 
         setUpdating(true);
         setPinModalAction({ isOpen: false, action: null });
 
         try {
-            await financeService.updateFinancialTransaction(
-                editingRow.member_id,
-                editingRow.date,
-                recordsToInsert
-            );
-
+            await financeService.updateFinancialRecord(editingRow.id, {
+                member_id: editForm.member_id || null,
+                transaction_date: editForm.date,
+                transaction_type: editForm.transaction_type,
+                amount,
+                pledge_purpose: editForm.transaction_type === 'pledge' ? editForm.pledge_purpose.trim() : null,
+                payment_method: editForm.payment_method.trim() || null,
+                reference_number: editForm.reference_number.trim() || null,
+                envelope_number: editForm.envelope_number.trim() || null
+            });
+            await fetchRecords();
             showToast('Transaction history updated.', 'success');
             closeEditModal();
-            fetchRecords();
         } catch (err: any) {
             showToast('Failed to update transaction: ' + (err?.message || 'Unknown error'), 'error');
         } finally {
@@ -388,10 +432,10 @@ const TreasuryDashboard: React.FC = () => {
         }
     };
 
-    const prepareDelete = (row: AggregatedTransaction) => {
+    const prepareDelete = (row: FinancialTransactionRow) => {
         setConfirmRevert({
             isOpen: true,
-            member_id: row.member_id,
+            record_id: row.id,
             date: row.date,
             name: row.member_name
         });
@@ -406,10 +450,10 @@ const TreasuryDashboard: React.FC = () => {
         setPinModalAction({ isOpen: false, action: null });
         setUpdating(true); // Using updating state for delete
         try {
-            await financeService.submitFinancialMutation('DELETE', { member_id: confirmRevert.member_id, transaction_date: confirmRevert.date });
-            showToast('Transaction history reverted.', 'success');
+            await financeService.submitFinancialMutation('DELETE', { record_id: confirmRevert.record_id });
+            showToast('Transaction deleted. It can be restored from deleted records.', 'success');
             fetchRecords();
-            setConfirmRevert({ isOpen: false, member_id: null, date: null, name: '' }); // Reset confirmRevert
+            setConfirmRevert({ isOpen: false, record_id: null, date: null, name: '' }); // Reset confirmRevert
         } catch (err: any) {
             showToast(err.message, 'error');
         } finally {
@@ -417,7 +461,7 @@ const TreasuryDashboard: React.FC = () => {
         }
     };
 
-    const handleRestoreTransaction = async (row: AggregatedTransaction) => {
+    const handleRestoreTransaction = async (row: FinancialTransactionRow) => {
         setPinModalAction({ isOpen: true, action: 'restore', payload: row });
     };
 
@@ -426,7 +470,7 @@ const TreasuryDashboard: React.FC = () => {
         setPinModalAction({ isOpen: false, action: null });
         setUpdating(true); // Using updating state for restore
         try {
-            await financeService.restoreFinancialTransaction(row.member_id, row.date);
+            await financeService.restoreFinancialRecord(row.id);
             showToast("Transaction restored successfully.", 'success');
             fetchRecords();
         } catch (err: any) {
@@ -616,11 +660,11 @@ const TreasuryDashboard: React.FC = () => {
                 />
             ) : (
                 <TransactionTable
-                    aggregatedData={aggregatedData}
+                    rows={transactionRows}
                     loading={loading}
                     activeTab={activeTab}
                     canManageTreasury={canManageTreasury}
-                    onFilteredDataChange={setVisibleRecords}
+                    onFilteredDataChange={setVisibleTransactions}
                     formatCurrency={formatCurrency}
                     openEditModal={openEditModal}
                     prepareDelete={prepareDelete}
@@ -671,7 +715,7 @@ const TreasuryDashboard: React.FC = () => {
             <ConfirmModal
                 isOpen={confirmRevert.isOpen}
                 title="Revert Transaction"
-                message={`Are you sure you want to revert(delete) all transactions for ${confirmRevert.name} on ${confirmRevert.date}?`}
+                message={`Are you sure you want to delete this transaction for ${confirmRevert.name} on ${confirmRevert.date}? It can be restored later.`}
                 confirmText="Proceed to Delete"
                 isDanger={true}
                 onConfirm={promptDeletePin}
@@ -688,6 +732,7 @@ const TreasuryDashboard: React.FC = () => {
             {editingRow && (
                 <EditTransactionModal
                     editingRow={editingRow}
+                    members={editMembers}
                     editForm={editForm}
                     setEditForm={setEditForm}
                     closeEditModal={closeEditModal}

@@ -215,6 +215,9 @@ export interface FinancialRecord {
     transaction_type: 'tithe' | 'faith_promise' | 'love_gift' | 'pledge';
     amount: number;
     pledge_purpose?: string;
+    payment_method?: string | null;
+    reference_number?: string | null;
+    envelope_number?: string | null;
     faith_promise_year?: number; // linking to specific year commitment
     notes?: string;
     description?: string;
