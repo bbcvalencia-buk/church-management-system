@@ -463,7 +463,10 @@ const TreasuryDashboard: React.FC = () => {
         setPinModalAction({ isOpen: false, action: null });
         setUpdating(true); // Using updating state for delete
         try {
-            await financeService.submitFinancialMutation('DELETE', { record_id: confirmRevert.record_id });
+            await financeService.submitFinancialMutation('DELETE', {
+                record_id: confirmRevert.record_id,
+                records: [{ id: confirmRevert.record_id }]
+            });
             showToast('Transaction deleted. It can be restored from deleted records.', 'success');
             fetchRecords();
             setConfirmRevert({ isOpen: false, record_id: null, date: null, name: '' }); // Reset confirmRevert

@@ -91,11 +91,21 @@ Deno.serve(async (req) => {
 
     if (action === "DELETE") {
       const targetIds = records.map((r) => r.id).filter(Boolean) as string[];
+      const targetRecordId = typeof body?.record_id === "string" ? body.record_id : undefined;
       const targetMemberId = body?.member_id as string | undefined;
       const targetDate = body?.transaction_date as string | undefined;
       const updatePayload = { deleted_at: new Date().toISOString(), deleted_by: user.id };
 
-      if (targetMemberId && targetDate) {
+      if (targetRecordId) {
+        const { data, error } = await adminClient
+          .from("financial_records")
+          .update(updatePayload)
+          .eq("id", targetRecordId)
+          .select("id");
+        if (error) throw error;
+        if (!data?.length) return jsonResponse(404, { error: "Transaction not found or already deleted." });
+        result = data;
+      } else if (targetMemberId && targetDate) {
         const { data, error } = await adminClient
           .from("financial_records")
           .update(updatePayload)
