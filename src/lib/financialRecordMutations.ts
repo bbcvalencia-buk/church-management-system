@@ -3,7 +3,7 @@ import type { FinancialRecord } from "@/types";
 export type EditableFinancialRecord = Omit<Pick<
     FinancialRecord,
     "member_id" | "transaction_date" | "transaction_type" | "amount" | "pledge_purpose"
->, "member_id"> & { member_id: string | null };
+>, "member_id" | "pledge_purpose"> & { member_id: string | null; pledge_purpose: string | null };
 
 export type FinancialRecordUpdate = EditableFinancialRecord & {
     payment_method: string | null;

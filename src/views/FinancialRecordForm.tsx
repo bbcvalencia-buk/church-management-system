@@ -166,7 +166,17 @@ const FinancialRecordForm: React.FC = () => {
             return;
         }
 
-        const recordsToInsert = [];
+        const recordsToInsert: Array<{
+            member_id: string | null;
+            transaction_date: string;
+            transaction_type: 'tithe' | 'faith_promise' | 'love_gift' | 'pledge';
+            amount: number;
+            payment_method: string | null;
+            reference_number: string | null;
+            envelope_number: string | null;
+            faith_promise_year?: number;
+            pledge_purpose?: string;
+        }> = [];
         const baseRecord = {
             member_id: anonymousContribution ? null : selectedMember!.id,
             transaction_date: form.transaction_date,

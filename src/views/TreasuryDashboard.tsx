@@ -15,6 +15,7 @@ import { FaithPromiseImport } from "@/components/finance/FaithPromiseImport";
 
 type FinancialRecordWithMember = Omit<FinancialRecord, 'member_id'> & {
     member_id: string | null;
+    deleted_at?: string | null;
     members?: Pick<Member, 'first_name' | 'surname' | 'membership_status'> | null;
 };
 
