@@ -133,12 +133,13 @@ const FinancialRecordForm: React.FC = () => {
             showToast('Select a member or choose Anonymous / Unidentified Contributor.', 'error');
             return;
         }
-        const amounts: Array<{ transaction_type: ContributionCategory; amount: number }> = [
+        const contributionAmounts: Array<{ transaction_type: ContributionCategory; amount: number }> = [
             { transaction_type: 'tithe', amount: Number(form.tithe_amount) },
             { transaction_type: 'faith_promise', amount: Number(form.faith_promise_amount) },
             { transaction_type: 'love_gift', amount: Number(form.love_gift_amount) },
             { transaction_type: 'pledge', amount: Number(form.pledge_amount) }
-        ].filter((entry) => Number.isFinite(entry.amount) && entry.amount > 0);
+        ];
+        const amounts = contributionAmounts.filter((entry) => Number.isFinite(entry.amount) && entry.amount > 0);
         if (amounts.length === 0) {
             showToast('Enter at least one contribution amount greater than ₱0.00.', 'error');
             return;
