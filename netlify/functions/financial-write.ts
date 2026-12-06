@@ -166,7 +166,8 @@ export const handler: Handler = async (event) => {
                     p_payment_method: typeof body.payment_method === 'string' ? body.payment_method : null,
                     p_reference_number: typeof body.reference_number === 'string' ? body.reference_number : null,
                     p_envelope_number: typeof body.envelope_number === 'string' ? body.envelope_number : null,
-                    p_actor_id: user.id
+                    p_actor_id: user.id,
+                    p_duplicate_override: body.duplicate_override === true
                 });
 
                 if (error) throw error;

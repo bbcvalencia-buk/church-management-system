@@ -8,10 +8,7 @@ test('an edit payload targets the existing transaction ID while allowing editabl
         transaction_date: '2026-12-06',
         transaction_type: 'pledge',
         amount: 250.5,
-        pledge_purpose: 'Building project',
-        payment_method: 'Cash',
-        reference_number: 'REF-1',
-        envelope_number: 'ENV-1'
+        pledge_purpose: 'Building project'
     });
 
     assert.deepEqual(payload, {
@@ -20,20 +17,15 @@ test('an edit payload targets the existing transaction ID while allowing editabl
         transaction_date: '2026-12-06',
         transaction_type: 'pledge',
         amount: 250.5,
-        pledge_purpose: 'Building project',
-        payment_method: 'Cash',
-        reference_number: 'REF-1',
-        envelope_number: 'ENV-1'
+        pledge_purpose: 'Building project'
     });
 });
 
 test('an edit payload rejects missing IDs and non-positive amounts', () => {
     assert.throws(() => buildFinancialRecordUpdatePayload('', {
-        member_id: 'member-456', transaction_date: '2026-12-06', transaction_type: 'tithe', amount: 1,
-        payment_method: null, reference_number: null, envelope_number: null
+        member_id: 'member-456', transaction_date: '2026-12-06', transaction_type: 'tithe', amount: 1
     }), /transaction ID/i);
     assert.throws(() => buildFinancialRecordUpdatePayload('record-123', {
-        member_id: 'member-456', transaction_date: '2026-12-06', transaction_type: 'tithe', amount: 0,
-        payment_method: null, reference_number: null, envelope_number: null
+        member_id: 'member-456', transaction_date: '2026-12-06', transaction_type: 'tithe', amount: 0
     }), /greater than zero/i);
 });

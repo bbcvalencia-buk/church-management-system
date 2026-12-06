@@ -62,9 +62,6 @@ BEGIN
             WHEN p_transaction_type = 'pledge' THEN BTRIM(p_pledge_purpose)
             ELSE NULL
         END,
-        payment_method = NULLIF(BTRIM(p_payment_method), ''),
-        reference_number = NULLIF(BTRIM(p_reference_number), ''),
-        envelope_number = NULLIF(BTRIM(p_envelope_number), ''),
         faith_promise_year = CASE
             WHEN p_transaction_type = 'faith_promise'
                 THEN COALESCE(faith_promise_year, EXTRACT(YEAR FROM p_transaction_date)::INTEGER)

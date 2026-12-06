@@ -22,9 +22,6 @@ export interface FinancialTransactionRow {
     transaction_type: 'tithe' | 'faith_promise' | 'love_gift' | 'pledge';
     amount: number;
     pledge_purpose: string;
-    payment_method: string;
-    reference_number: string;
-    envelope_number: string;
     is_deleted: boolean;
 }
 
@@ -34,9 +31,6 @@ export interface EditTransactionForm {
     transaction_type: FinancialTransactionRow['transaction_type'];
     amount: number | '';
     pledge_purpose: string;
-    payment_method: string;
-    reference_number: string;
-    envelope_number: string;
 }
 
 export const EMPTY_EDIT_FORM: EditTransactionForm = {
@@ -44,8 +38,5 @@ export const EMPTY_EDIT_FORM: EditTransactionForm = {
     date: '',
     transaction_type: 'tithe',
     amount: '',
-    pledge_purpose: '',
-    payment_method: '',
-    reference_number: '',
-    envelope_number: ''
+    pledge_purpose: ''
 };

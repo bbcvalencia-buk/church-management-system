@@ -61,9 +61,6 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                         <label className="text-xs font-bold text-[var(--color-text-main)] uppercase tracking-wide">Amount</label>
                         <input type="number" min="0.01" step="0.01" value={editForm.amount} onChange={(e) => setEditForm({ ...editForm, amount: e.target.value === '' ? '' : Number(e.target.value) })} className="w-full mt-1 border border-gray-200 rounded-md p-2.5" />
                     </div>
-                    <label className="text-xs font-bold text-[var(--color-text-main)] uppercase tracking-wide">Payment method<input type="text" value={editForm.payment_method} onChange={(e) => setEditForm({ ...editForm, payment_method: e.target.value })} className="w-full mt-1 border border-gray-200 rounded-md p-2.5 text-sm font-normal normal-case" /></label>
-                    <label className="text-xs font-bold text-[var(--color-text-main)] uppercase tracking-wide">Reference number<input type="text" value={editForm.reference_number} onChange={(e) => setEditForm({ ...editForm, reference_number: e.target.value })} className="w-full mt-1 border border-gray-200 rounded-md p-2.5 text-sm font-normal normal-case" /></label>
-                    <label className="text-xs font-bold text-[var(--color-text-main)] uppercase tracking-wide">Envelope number<input type="text" value={editForm.envelope_number} onChange={(e) => setEditForm({ ...editForm, envelope_number: e.target.value })} className="w-full mt-1 border border-gray-200 rounded-md p-2.5 text-sm font-normal normal-case" /></label>
                     <div className="md:col-span-2">
                         <label className="text-xs font-bold text-yellow-700 uppercase tracking-wide">Pledge Purpose</label>
                         <input

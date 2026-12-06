@@ -213,23 +213,18 @@ export const BulkEntryModal: React.FC<BulkEntryModalProps> = ({
         setSubmitting(true);
         try {
             const duplicateMatchIds = new Set<string>();
+            const duplicateDescriptions: string[] = [];
             for (const rawMemberId of new Set(validRows.map((row) => row.member_id))) {
                 const memberId = rawMemberId === '__anonymous__' ? null : rawMemberId;
+                if (!memberId) continue;
                 const existing = await financeService.getFinancialRecordsForDuplicateCheck(memberId, collectionDate);
-                const memberRows = records.filter((record) => record.member_id === memberId);
                 existing.forEach((oldRecord) => {
-                    if (memberRows.some((record) => record.transaction_type === oldRecord.transaction_type && Number(record.amount) === Number(oldRecord.amount) && String(record.pledge_purpose || '') === String(oldRecord.pledge_purpose || ''))) {
-                        duplicateMatchIds.add(String(oldRecord.id));
-                    }
+                    duplicateMatchIds.add(String(oldRecord.id));
+                    duplicateDescriptions.push(`• ${oldRecord.transaction_type}: ₱${Number(oldRecord.amount).toFixed(2)} (ID ${String(oldRecord.id).slice(0, 8)})`);
                 });
             }
-            const duplicateInBatch = records.some((record, index) => records.slice(0, index).some((prior) =>
-                prior.member_id === record.member_id && prior.transaction_type === record.transaction_type &&
-                Number(prior.amount) === Number(record.amount) && String(prior.pledge_purpose || '') === String(record.pledge_purpose || '')
-            ));
-            const hasPossibleDuplicates = duplicateMatchIds.size > 0 || duplicateInBatch;
-            if (hasPossibleDuplicates && !window.confirm(`Found possible repeated contributions for this collection. Continue and record the override in the audit log?`)) return;
-            await financeService.batchCreateFinancialRecords(records, hasPossibleDuplicates);
+            if (duplicateMatchIds.size > 0 && !window.confirm(`One or more selected members already have contributions recorded on ${collectionDate}:\n\n${duplicateDescriptions.join('\n')}\n\nContinue and record this duplicate warning override in the audit log?`)) return;
+            await financeService.batchCreateFinancialRecords(records, duplicateMatchIds.size > 0);
             clearDraft();
             showToast(`Saved ${records.length} contribution entries atomically.`, "success");
             setShowReview(false);

@@ -5,11 +5,7 @@ export type EditableFinancialRecord = Omit<Pick<
     "member_id" | "transaction_date" | "transaction_type" | "amount" | "pledge_purpose"
 >, "member_id" | "pledge_purpose"> & { member_id: string | null; pledge_purpose: string | null };
 
-export type FinancialRecordUpdate = EditableFinancialRecord & {
-    payment_method: string | null;
-    reference_number: string | null;
-    envelope_number: string | null;
-};
+export type FinancialRecordUpdate = EditableFinancialRecord;
 
 export const buildFinancialRecordUpdatePayload = (
     recordId: string,

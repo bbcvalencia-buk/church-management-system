@@ -39,6 +39,7 @@ DECLARE
     v_created JSONB := '[]'::JSONB;
     v_actual_match_ids UUID[];
     v_member_id UUID;
+    v_created_record_ids UUID[] := '{}'::UUID[];
     v_has_role BOOLEAN;
 BEGIN
     SELECT EXISTS (
@@ -68,14 +69,13 @@ BEGIN
         SELECT COALESCE(array_agg(fr.id), '{}'::UUID[])
         INTO v_actual_match_ids
         FROM public.financial_records fr
-        WHERE fr.member_id IS NOT DISTINCT FROM v_member_id
+        WHERE v_member_id IS NOT NULL
+          AND fr.member_id = v_member_id
           AND fr.transaction_date = (v_record->>'transaction_date')::DATE
-          AND fr.transaction_type = v_record->>'transaction_type'
-          AND fr.amount = (v_record->>'amount')::NUMERIC
-          AND COALESCE(fr.pledge_purpose, '') = COALESCE(NULLIF(BTRIM(v_record->>'pledge_purpose'), ''), '')
+          AND NOT (fr.id = ANY(v_created_record_ids))
           AND fr.deleted_at IS NULL;
         IF COALESCE(array_length(v_actual_match_ids, 1), 0) > 0 AND NOT p_duplicate_override THEN
-            RAISE EXCEPTION 'A matching contribution already exists. Confirm the duplicate warning to continue.';
+            RAISE EXCEPTION 'This member already has a contribution for this date. Confirm the duplicate warning to continue.';
         END IF;
 
         INSERT INTO public.financial_records (
@@ -96,6 +96,7 @@ BEGIN
             v_record->>'envelope_number',
             p_actor_id
         ) RETURNING * INTO v_new_record;
+        v_created_record_ids := array_append(v_created_record_ids, v_new_record.id);
 
         IF COALESCE(array_length(v_actual_match_ids, 1), 0) > 0 AND p_duplicate_override THEN
             INSERT INTO public.financial_duplicate_override_log (

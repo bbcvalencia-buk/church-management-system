@@ -106,6 +106,7 @@ const TreasuryDashboard: React.FC = () => {
     const [editingRow, setEditingRow] = useState<FinancialTransactionRow | null>(null);
     const [editMembers, setEditMembers] = useState<Member[]>([]);
     const [editForm, setEditForm] = useState<EditTransactionForm>(EMPTY_EDIT_FORM);
+    const [editDuplicateOverride, setEditDuplicateOverride] = useState(false);
 
     // PIN confirm modals
     const [pinModalAction, setPinModalAction] = useState<{ isOpen: boolean, action: 'edit' | 'delete' | 'restore' | 'lock' | null, payload?: any }>({
@@ -295,9 +296,6 @@ const TreasuryDashboard: React.FC = () => {
             transaction_type: record.transaction_type,
             amount: Number(record.amount) || 0,
             pledge_purpose: record.pledge_purpose || '',
-            payment_method: record.payment_method || '',
-            reference_number: record.reference_number || '',
-            envelope_number: record.envelope_number || '',
             is_deleted: !!record.deleted_at
         }];
     }).sort((a, b) => {
@@ -377,10 +375,7 @@ const TreasuryDashboard: React.FC = () => {
             date: row.date,
             transaction_type: row.transaction_type,
             amount: row.amount,
-            pledge_purpose: row.pledge_purpose,
-            payment_method: row.payment_method,
-            reference_number: row.reference_number,
-            envelope_number: row.envelope_number
+            pledge_purpose: row.pledge_purpose || null
         });
         try {
             setEditMembers(await memberService.getAllMembers());
@@ -393,10 +388,29 @@ const TreasuryDashboard: React.FC = () => {
     const closeEditModal = () => {
         setEditingRow(null);
         setEditForm(EMPTY_EDIT_FORM);
+        setEditDuplicateOverride(false);
     };
 
     const prepareUpdate = async () => {
         if (!editingRow) return;
+        const memberId = editForm.member_id || null;
+        let duplicateOverride = false;
+        if (memberId) {
+            try {
+                const existing = await financeService.getFinancialRecordsForDuplicateCheck(memberId, editForm.date);
+                const matches = existing.filter((record) => record.id !== editingRow.id);
+                if (matches.length > 0) {
+                    const details = matches.map((record) => `${record.transaction_type}: ${formatCurrency(Number(record.amount))} (ID ${String(record.id).slice(0, 8)})`).join('\n');
+                    duplicateOverride = window.confirm(`This member already has contribution(s) recorded on ${editForm.date}:\n\n${details}\n\nContinue and record the duplicate warning override?`);
+                    if (!duplicateOverride) return;
+                }
+            } catch (error) {
+                const message = error instanceof Error ? error.message : 'Unknown database error.';
+                showToast(`Could not check for duplicate contributions: ${message}`, 'error');
+                return;
+            }
+        }
+        setEditDuplicateOverride(duplicateOverride);
         setPinModalAction({ isOpen: true, action: 'edit' });
     };
 
@@ -419,11 +433,8 @@ const TreasuryDashboard: React.FC = () => {
                 transaction_date: editForm.date,
                 transaction_type: editForm.transaction_type,
                 amount,
-                pledge_purpose: editForm.transaction_type === 'pledge' ? editForm.pledge_purpose.trim() : null,
-                payment_method: editForm.payment_method.trim() || null,
-                reference_number: editForm.reference_number.trim() || null,
-                envelope_number: editForm.envelope_number.trim() || null
-            });
+                pledge_purpose: editForm.transaction_type === 'pledge' ? editForm.pledge_purpose.trim() : null
+            }, editDuplicateOverride);
             await fetchRecords();
             showToast('Transaction history updated.', 'success');
             closeEditModal();
