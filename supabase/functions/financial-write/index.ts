@@ -155,7 +155,22 @@ Deno.serve(async (req) => {
 
     return jsonResponse(200, { message: "Success", result });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "An unexpected error occurred.";
+    const errorInfo = error && typeof error === "object"
+      ? error as Record<string, unknown>
+      : {};
+    const message = error instanceof Error
+      ? error.message
+      : typeof errorInfo.message === "string"
+        ? errorInfo.message
+        : typeof error === "string"
+          ? error
+          : "An unexpected error occurred.";
+    console.error("[financial-write] Request failed", {
+      code: errorInfo.code,
+      message,
+      details: errorInfo.details,
+      hint: errorInfo.hint,
+    });
     if (message.includes("Period") && message.includes("is locked")) {
       return jsonResponse(403, { error: "The selected financial period is locked. Please contact the administrator." });
     }
