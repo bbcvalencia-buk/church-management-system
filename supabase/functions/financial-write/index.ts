@@ -6,7 +6,7 @@ const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type MutationAction = "INSERT" | "UPDATE" | "DELETE";
+type MutationAction = "INSERT" | "BATCH_CREATE" | "UPDATE" | "DELETE";
 
 function jsonResponse(status: number, payload: Record<string, unknown>) {
   return new Response(JSON.stringify(payload), {
@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || "") as MutationAction;
 
-    if (!["INSERT", "UPDATE", "DELETE"].includes(action)) {
+    if (!["INSERT", "BATCH_CREATE", "UPDATE", "DELETE"].includes(action)) {
       return jsonResponse(400, { error: "Invalid action." });
     }
 
@@ -89,7 +89,19 @@ Deno.serve(async (req) => {
     let result: unknown = null;
     const records = asArray(body?.records);
 
-    if (action === "DELETE") {
+    if (action === "BATCH_CREATE") {
+      if (!Array.isArray(body?.records) || body.records.length === 0) {
+        return jsonResponse(400, { error: "Non-empty records array is required for batch_create." });
+      }
+
+      const { data, error } = await adminClient.rpc("create_financial_records_with_duplicate_audit", {
+        p_records: body.records,
+        p_actor_id: user.id,
+        p_duplicate_override: body.duplicate_override === true,
+      });
+      if (error) throw error;
+      result = data;
+    } else if (action === "DELETE") {
       const targetIds = records.map((r) => r.id).filter(Boolean) as string[];
       const targetRecordId = typeof body?.record_id === "string" ? body.record_id : undefined;
       const targetMemberId = body?.member_id as string | undefined;
